@@ -2,7 +2,7 @@
    Podstawia window.claude (db + user) w tej samej postaci, której używa app.js, więc app.js zostaje bez zmian.
    js/firebase.js = paczka Firebase 13.4.0 (esbuild, eksportuje tylko używane funkcje). */
 (function () {
-  const KONFIG = null; // ← konfiguracja z Firebase: { apiKey, authDomain, projectId, appId }
+  const KONFIG = { apiKey: "AIzaSyDifjXzWzV6E_CnhMUSE-Mm1tEfKoA1Y6A", authDomain: "trening-silowy-a5fbf.firebaseapp.com", projectId: "trening-silowy-a5fbf", storageBucket: "trening-silowy-a5fbf.firebasestorage.app", messagingSenderId: "624080645038", appId: "1:624080645038:web:d9883774c6781388c0b63f" }; // ← konfiguracja z Firebase: { apiKey, authDomain, projectId, appId }
   if (!KONFIG || window.claude) return; // w Claude działa jego własna chmura
   const LS = 'trening-sbl-v1', POMIN = 'chmura-pominieto', WYCZYSC = 'chmura-wyczysc';
   // po wylogowaniu czyścimy dane tu, przed app.js – przy zamykaniu strony app.js zapisuje je jeszcze raz
