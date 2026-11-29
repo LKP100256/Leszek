@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trening siłowy</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="ikony/192.png">
+<meta name="theme-color" content="#eceef2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="#trening"><span class="brand-mark" aria-hidden="true"></span><span>Trening siłowy</span></a>
+    <div id="sync" class="sync" aria-live="polite"><i></i><span>Ładowanie…</span></div>
+  </div>
+</header>
+
+<main id="view" class="app" tabindex="-1"></main>
+
+<div id="restbar" class="restbar" hidden></div>
+
+<nav class="tabs" aria-label="Sekcje">
+  <a href="#trening" data-tab="trening">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/></svg><span>Trening</span></a>
+  <a href="#plan" data-tab="plan">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Plan</span></a>
+  <a href="#anatomia" data-tab="anatomia">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M6 9l6 1 6-1M12 10v5l-3 6M12 15l3 6"/></svg><span>Anatomia</span></a>
+  <a href="#cwiczenia" data-tab="cwiczenia">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg><span>Ćwiczenia</span></a>
+  <a href="#historia" data-tab="historia">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Historia</span></a>
+</nav>
+
+<div id="sheet" class="sheet" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="js/anatomia.js"></script>
+<script src="js/cwiczenia.js"></script>
+<script src="js/cwiczenia2.js"></script>
+<script src="js/plany.js"></script>
+<script src="js/badania.js"></script>
+<script src="js/miesnie.js"></script>
+<script src="js/model3d.js"></script>
+<script src="js/chmura.js"></script>
+<script src="js/app.js"></script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>
+</body>
+</html>
