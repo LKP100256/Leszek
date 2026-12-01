@@ -611,25 +611,28 @@
     return { kg: med(h.map(x => x.best.kg)), p: Math.round(med(h.map(x => x.best.p))), n: h.length };
   }
   const nowaS = (r, st) => Object.assign({ kg: null, p: null, rir: null, ok: false, t: 0, r: r ? 1 : 0 }, st ? { st } : null);
-  const nowe = (j, r) => j ? [nowaS(r, 'L'), nowaS(r, 'P')] : [nowaS(r)];
+  // kolejność stron w ćwiczeniu jednostronnym: c.pp = 'P' → najpierw prawa
+  const strony = c => c && c.pp === 'P' ? ['P', 'L'] : ['L', 'P'];
+  const nowe = (c, r) => c.j ? strony(c).map(st => nowaS(r, st)) : [nowaS(r)];
   function nowyCw(exId, serie, slot, rozg) {
-    const j = (cw(exId) || {}).j ? 1 : 0;
-    return {
-      k: uid('c'), ex: exId, slot: slot ? slot.id : null, nota: slot ? slot.nota || '' : '', j,
+    const e = cw(exId) || {}, c = { j: e.j ? 1 : 0, pp: e.j && e.pp === 'P' ? 'P' : undefined };
+    return Object.assign(c, {
+      k: uid('c'), ex: exId, slot: slot ? slot.id : null, nota: slot ? slot.nota || '' : '',
       alt: slot && slot.alt && slot.alt.length ? [slot.ex, slot.alt[0]] : null,
-      serie: Array.from({ length: Math.max(0, rozg || 0) }, () => nowe(j, 1)).concat(Array.from({ length: Math.max(1, serie || 3) }, () => nowe(j, 0))).flat()
-    };
+      serie: Array.from({ length: Math.max(0, rozg || 0) }, () => nowe(c, 1)).concat(Array.from({ length: Math.max(1, serie || 3) }, () => nowe(c, 0))).flat()
+    });
   }
   // włącz / wyłącz podział serii na L i P (wyłączenie łączy pary – zostaje zrobiona strona)
   function ustawJedno(c, on) {
     if (!!c.j === on) return;
     c.j = on ? 1 : 0;
-    if (on) { c.serie = c.serie.flatMap(s => s.st ? [s] : [Object.assign({}, s, { st: 'L' }), Object.assign({}, s, { st: 'P' })]); return; }
+    const [A, B] = strony(c);
+    if (on) { c.serie = c.serie.flatMap(s => s.st ? [s] : [A, B].map(st => Object.assign({}, s, { st }))); return; }
     const bez = s => { const o = Object.assign({}, s); delete o.st; return o; }, uz = new Set(), out = [];
     c.serie.forEach((s, i) => {
-      if (s.st === 'P') { if (!uz.has(i)) out.push(bez(s)); return; }
-      if (s.st !== 'L') { out.push(s); return; }
-      const k = c.serie.findIndex((x, n) => n > i && x.st === 'P' && !!x.r === !!s.r && !uz.has(n)), p = k >= 0 ? c.serie[k] : null;
+      if (s.st === B) { if (!uz.has(i)) out.push(bez(s)); return; }
+      if (s.st !== A) { out.push(s); return; }
+      const k = c.serie.findIndex((x, n) => n > i && x.st === B && !!x.r === !!s.r && !uz.has(n)), p = k >= 0 ? c.serie[k] : null;
       if (p) uz.add(k);
       out.push(bez(!s.ok && p && p.ok ? p : s));
     });
@@ -638,7 +641,7 @@
   // druga strona tej samej serii (L↔P) albo -1
   function partner(c, j) {
     const s = c.serie[j]; if (!s || !s.st) return -1;
-    const d = s.st === 'L' ? 1 : -1, cel = s.st === 'L' ? 'P' : 'L';
+    const d = s.st === strony(c)[0] ? 1 : -1, cel = s.st === 'L' ? 'P' : 'L';
     for (let k = j + d; k >= 0 && k < c.serie.length; k += d) { const x = c.serie[k]; if (!!x.r !== !!s.r) continue; if (x.st === cel) return k; if (x.st === s.st) return -1; }
     return -1;
   }
@@ -662,7 +665,7 @@
     const w = { id: 'w-' + stamp(t), start: t, koniec: null, dzienId: d ? d.id : null, nazwa: d ? d.nazwa : 'Trening', przed: null, srpe: null, notatka: '', czasMin: null, cw: [], updatedAt: t };
     if (d) for (const s of d.sloty) w.cw.push(nowyCw(wybor(s), +s.serie || 1, s, rozgSlot(s)));
     S.aktywny = w; S.edycja = null; UI.otwarte = new Set(w.cw[0] ? [w.cw[0].k] : []);
-    zmienAktywny(); idz('trening'); window.scrollTo(0, 0); ekranWlacz();
+    zmienAktywny(); idz('trening'); window.scrollTo(0, 0); ekranWlacz(); zdarzenie('trening_start');
     arkuszOcena('przed');
   }
   function podpowiedz(c, j, pr) {
@@ -700,26 +703,19 @@
       glowne(e, 3).map(m => '<span class="tag r1">' + esc(kr(m.id)) + '</span>').join('') + (c.j ? '<span class="tag">L / P</span>' : '') +
       '</div></div><div class="cnt">' + fmtN(d) + '/' + fmtN(n) + (rz ? '<small>+' + fmtN(rz) + ' R</small>' : '') + '</div></header>';
     if (open) {
-      const pr = ostatnio(c.ex, w.start);
+      const pr = ostatnio(c.ex, w.start), ty = typowa(c.ex), A = strony(c)[0];
       h += '<div class="body"><div class="row">' +
         '<button type="button" class="chip' + (c.j ? ' on' : '') + '" data-a="cwJedno" data-k="' + c.k + '" aria-pressed="' + !!c.j + '">Jednostronne (L / P)</button>' +
         '<button type="button" class="chip' + (e.bp ? '' : ' on') + '" data-a="cwPrzerwa" data-k="' + c.k + '" aria-pressed="' + !e.bp + '">Przerwa po serii: ' + (e.bp ? 'wył.' : 'wł.') + '</button></div>';
+      if (c.j) h += '<div class="seg full strona" role="group" aria-label="Którą stroną zaczynasz">' + [['L', 'Najpierw lewa'], ['P', 'Najpierw prawa']].map(([v, t]) => '<button type="button" class="' + (A === v ? 'on' : '') + '" data-a="cwStrona" data-k="' + c.k + '" data-v="' + v + '" aria-pressed="' + (A === v) + '">' + t + '</button>').join('') + '</div>';
       if (c.nota) h += '<p class="note">' + esc(c.nota) + '</p>';
       if (c.alt) { const inny = c.alt[0] === c.ex ? c.alt[1] : c.alt[0]; h += '<p class="last">Zmiana co tydzień · <button type="button" class="linkbtn" data-a="altZamien" data-k="' + c.k + '">zamień na: ' + esc(nazwa(inny)) + '</button></p>'; }
-      h += pr ? '<p class="last">Ostatnio (' + fmtD(pr.w.start) + '): ' + pr.serie.map(s => '<b>' + fmtSet(s) + '</b>').join(' · ') + '</p>' : '<p class="last">Pierwszy raz – wpisz ciężar i powtórzenia. Szare liczby to podpowiedź; ✓ wpisuje je za Ciebie.</p>';
-      const pp = propozycja(pr); if (pp) h += '<p class="last">Na dziś: ' + pp + '</p>';
-      const dz = w.przed && pr && pr.w.przed ? w.przed - pr.w.przed : 0;
-      if (Math.abs(dz) >= 2) h += '<p class="last">Zmęczenie dziś ' + w.przed + '/10, ostatnio ' + pr.w.przed + '/10 – ' + (dz > 0 ? 'spodziewaj się ok. ' + fmtN(dz * wspK().k * 100) + '% mniej siły; ten sam wynik to też postęp formy.' : 'jesteś świeższy, dobry dzień na progres.') + '</p>';
-      const ty = typowa(c.ex), proc = S.profil.ustawienia.rozgProc || 80;
-      if (ty) h += '<p class="last">Typowa seria (ost. ' + ty.n + ' ' + odm(ty.n, 'trening', 'treningi', 'treningów') + '): <b>' + fmtN(ty.kg) + ' kg × ' + ty.p + '</b>' + (rz ? ' · rozgrzewka ok. <b>' + fmtN(Math.round(ty.kg * proc / 50) / 2) + ' kg</b> (' + proc + '%)' : '') + '</p>';
-      if (c.j) h += '<p class="last">Jednostronne: każda seria ma wiersz L i P (para = 1 seria do objętości). Po stronie L przerwa jest krótka (' + (S.profil.ustawienia.przerwaJ || 15) + ' s) – w trakcie ciężkiej serii ciśnienie mocno rośnie, a w przerwie szybko spada. <button type="button" class="linkbtn" data-a="przerwaKrotka">Przerwa ' + (S.profil.ustawienia.przerwaJ || 15) + ' s</button></p>';
-      if (rz || c.serie.some(s => s.r)) h += '<p class="last">Serie <b>R</b> to rozgrzewka – do objętości liczą się według szacowanego RIR (lekka, daleko od upadku = 0). Dotknij numeru serii, żeby zmienić typ.</p>';
+      if (ty) h += '<p class="last">Typowo <b>' + fmtN(ty.kg) + ' kg × ' + ty.p + '</b>' + (rz ? ' · rozgrzewka ≈ <b>' + fmtN(Math.round(ty.kg * (S.profil.ustawienia.rozgProc || 80) / 50) / 2) + ' kg</b>' : '') + '</p>';
       h += '<div class="sets"><div class="set head" aria-hidden="true"><span>#</span><span>kg</span><span></span><span>powt.</span><span>RIR</span><span></span><span></span></div>';
       c.serie.forEach((s, j) => { h += wierszSerii(c, s, j, podpowiedz(c, j, pr)); });
       h += '</div><div class="row"><button type="button" class="btn sm" data-a="plusSeria" data-k="' + c.k + '">+ Seria</button><button type="button" class="btn sm" data-a="plusR" data-k="' + c.k + '">+ Rozgrzewkowa</button>' +
         '<button type="button" class="btn sm" data-a="zamien" data-k="' + c.k + '">Zamień ćwiczenie</button>' +
-        '<button type="button" class="btn sm" data-a="exInfo" data-id="' + esc(c.ex) + '">Szczegóły</button><span class="grow"></span>' +
-        '<button type="button" class="btn sm ghost danger" data-a="usunCw" data-k="' + c.k + '">Usuń</button></div></div>';
+        '<button type="button" class="btn sm" data-a="exInfo" data-id="' + esc(c.ex) + '" data-k="' + c.k + '">Szczegóły</button></div></div>';
     }
     return h + '</article>';
   }
@@ -740,7 +736,8 @@
     if (!w.cw.length) h += '<div class="empty"><p>Brak ćwiczeń w tym treningu.</p></div>';
     h += '<div class="row"><button type="button" class="btn" data-a="dodajCw">+ Dodaj ćwiczenie</button><span class="grow"></span>' +
       (ed ? '<button type="button" class="btn primary" data-a="koniecEdycji">Zapisz zmiany</button>' : '<button type="button" class="btn primary" data-a="zakoncz">Zakończ trening</button>') + '</div>';
-    if (!ed) h += '<div class="row"><button type="button" class="btn sm ghost" data-a="ocenaPrzed">Zmęczenie przed: ' + (w.przed ? w.przed + '/10' : 'nie podano') + '</button><span class="grow"></span><button type="button" class="btn sm ghost danger" data-a="odrzuc">Odrzuć trening</button></div>';
+    if (ed) h += '<div class="row"><button type="button" class="btn sm ghost" data-a="ocenyEd">Czas, oceny i notatka: ' + (w.czasMin ? w.czasMin + ' min' : '–') + ' · intensywność ' + (w.srpe ? w.srpe + '/10' : '–') + ' · zmęczenie ' + (w.przed ? w.przed + '/10' : '–') + '</button></div>';
+    else h += '<div class="row"><button type="button" class="btn sm ghost" data-a="ocenaPrzed">Zmęczenie przed: ' + (w.przed ? w.przed + '/10' : 'nie podano') + '</button><span class="grow"></span><button type="button" class="btn sm ghost danger" data-a="odrzuc">Odrzuć trening</button></div>';
     V.innerHTML = h;
     const bar = $('#exchips'), on = bar && $('.on', bar); if (on) bar.scrollLeft = on.offsetLeft - bar.clientWidth / 2 + on.clientWidth / 2;
   }
@@ -1032,7 +1029,20 @@
   function wierszTreningu(w) {
     const d = new Date(w.start), serie = w.cw.reduce((a, c) => a + ileS(c.serie.filter(s => s.ok && !s.r)), 0), fo = forma(w);
     const bits = [DNI[d.getDay()], (w.czasMin ? w.czasMin + ' min' : null), ser(serie), (w.srpe ? 'intensywność ' + w.srpe + '/10' : null), (w.przed ? 'zmęczenie ' + w.przed + '/10' : null), (fo ? 'forma ' + fmtPr(fo.k) : null)].filter(Boolean);
-    return '<button type="button" class="wkrow" data-a="pokazTrening" data-id="' + esc(w.id) + '"><span class="dt"><b>' + d.getDate() + '</b><span>' + MIES[d.getMonth()] + '</span></span><span class="nm">' + esc(w.nazwa) + '<small>' + esc(bits.join(' · ')) + '</small></span><span class="muted" aria-hidden="true">›</span></button>';
+    return '<div class="wkline"><button type="button" class="wkrow" data-a="pokazTrening" data-id="' + esc(w.id) + '"><span class="dt"><b>' + d.getDate() + '</b><span>' + MIES[d.getMonth()] + '</span></span><span class="nm">' + esc(w.nazwa) + '<small>' + esc(bits.join(' · ')) + '</small></span><span class="muted" aria-hidden="true">›</span></button>' +
+      '<button type="button" class="btn sm ghost" data-a="edTrening" data-id="' + esc(w.id) + '" aria-label="Edytuj trening ' + esc(w.nazwa) + ', ' + fmtD(w.start) + '">Edytuj</button></div>';
+  }
+  function listaMiesiecy(l) {
+    const mies = w => { const k = new Date(w.start).toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' }); return k[0].toUpperCase() + k.slice(1); }, ile = {};
+    l.forEach(w => { ile[mies(w)] = (ile[mies(w)] || 0) + 1; });
+    let h = '', k0 = '';
+    for (const w of l) { const k = mies(w); if (k !== k0) { h += '<h4 class="mies">' + esc(k) + ' <small>' + ile[k] + '</small></h4>'; k0 = k; } h += wierszTreningu(w); }
+    return h;
+  }
+  function arkuszHistoria() {
+    const l = treningiLista();
+    sheet('<div class="sh-head"><div><span class="kicker">' + l.length + ' ' + odm(l.length, 'trening', 'treningi', 'treningów') + '</span><h2>Cała historia</h2></div><button type="button" class="x-close" data-a="zamknij" aria-label="Zamknij">×</button></div>' +
+      '<p class="small muted">Dotknij treningu, żeby zobaczyć szczegóły, albo „Edytuj”, żeby poprawić serie, ćwiczenia, czas, oceny i notatkę.</p><div>' + listaMiesiecy(l) + '</div>');
   }
   function wykres(lista) {
     const Wd = 340, Hd = 150, pl = 6, pr = 6, pt = 18, pb = 24, n = 8, t0 = startTyg();
@@ -1123,17 +1133,42 @@
       stat(sr.length ? fmtN(sr.reduce((a, w) => a + w.srpe, 0) / sr.length) : '–', 'śr. intensywność') +
       stat(pr.length ? fmtN(pr.reduce((a, w) => a + w.przed, 0) / pr.length) : '–', 'śr. zmęczenie przed') + stat(obc ? Math.round(obc) : '–', 'obciążenie') + stat(srForma(tyg), 'śr. forma') + '</div>' +
       '<p class="small muted">Forma = postęp siły względem poprzednich treningów, skorygowany o zmęczenie przed treningiem. <button type="button" class="linkbtn" data-a="formaInfo">Jak liczę?</button></p></div>';
+    h += '<div class="card"><div class="sect-title"><h3>Treningi</h3><span class="small muted">' + lista.length + '</span></div>' +
+      (lista.length ? '<div>' + listaMiesiecy(lista.slice(0, 8)) + '</div>' + (lista.length > 8 ? '<button type="button" class="btn block" data-a="calaHist">Cała historia · ' + lista.length + ' ' + odm(lista.length, 'trening', 'treningi', 'treningów') + '</button>' : '')
+        : '<div class="empty"><p>Nie ma jeszcze zapisanych treningów.</p><a class="btn primary" href="#trening">Rozpocznij pierwszy</a></div>') + '</div>';
     h += rokKarta(UI.rok || new Date().getFullYear());
     h += silaKarta();
     h += '<div class="card chart"><div class="sect-title"><h3>Obciążenie tygodniowe</h3><span class="small muted">intensywność × minuty</span></div>' + wykres(lista) +
       '<p class="small muted">Słupek to suma (intensywność sRPE × czas) wszystkich treningów w tygodniu; jaśniejszy – bieżący tydzień. Skok o więcej niż ~30% tydzień do tygodnia to sygnał, żeby pilnować regeneracji.</p></div>';
-    h += '<div class="card"><div class="sect-title"><h3>Treningi</h3><span class="small muted">' + lista.length + '</span></div>' +
-      (lista.length ? '<div>' + lista.slice(0, UI.ileHist || 30).map(wierszTreningu).join('') + '</div>' + (lista.length > (UI.ileHist || 30) ? '<button type="button" class="btn block" data-a="wiecejHist">Pokaż starsze</button>' : '')
-        : '<div class="empty"><p>Nie ma jeszcze zapisanych treningów.</p><a class="btn primary" href="#trening">Rozpocznij pierwszy</a></div>') + '</div>';
     h += '<div class="card"><div class="sect-title"><h3>Ustawienia</h3></div><p class="small muted">Przerwy, rozgrzewka, mnożniki, masa ciała, konto, motyw i kopia zapasowa są pod zębatką ⚙ w prawym górnym rogu.</p>' +
       '<div class="row"><button type="button" class="btn" data-a="ustOkno">Otwórz ustawienia</button></div></div>';
     V.innerHTML = h;
     const yw = $('.yr-wrap'); if (yw) yw.scrollLeft = yw.scrollWidth;
+  }
+
+  // ==== STATYSTYKI: Google Analytics tylko po zgodzie (baner przy pierwszym uruchomieniu, przełącznik w ustawieniach) ====
+  const GA = 'G-EBXR2Z4DGE', ZGODA = 'zgoda-statystyki';
+  const zgoda = () => { try { return localStorage.getItem(ZGODA); } catch (e) { return '0'; } };
+  function gaStart() {
+    window['ga-disable-' + GA] = false;
+    if (window.gtag || location.protocol !== 'https:') return; // lokalnie (testy) bez statystyk
+    window.dataLayer = window.dataLayer || []; window.gtag = function () { dataLayer.push(arguments); };
+    gtag('js', new Date()); gtag('config', GA, { allow_google_signals: false, allow_ad_personalization_signals: false });
+    const sc = document.createElement('script'); sc.async = true; sc.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA; document.head.appendChild(sc);
+  }
+  function gaStop() { // wycofanie zgody: GA przestaje wysyłać, pliki cookie _ga znikają
+    window['ga-disable-' + GA] = true;
+    document.cookie.split(';').map(c => c.split('=')[0].trim()).filter(n => /^_ga/.test(n)).forEach(n => ['', ';domain=' + location.hostname, ';domain=.' + location.hostname].forEach(d => { document.cookie = n + '=;max-age=0;path=/' + d; }));
+  }
+  function ustawZgode(tak) { try { localStorage.setItem(ZGODA, tak ? '1' : '0'); } catch (e) { } if (tak) gaStart(); else gaStop(); }
+  const zdarzenie = n => { if (window.gtag && zgoda() === '1') gtag('event', n); };
+  function banerZgody() {
+    if (zgoda() != null || !window.KONTO) return;
+    const b = document.createElement('div'); b.className = 'zgoda'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Zgoda na statystyki');
+    b.innerHTML = '<p class="small">Czy zgadzasz się na <b>statystyki użycia</b> (Google Analytics)? Pokażą mi, ile osób korzysta z aplikacji i co warto ulepszyć – bez treści Twoich treningów. Zmienisz to w ustawieniach ⚙. <a href="prywatnosc.html">Polityka prywatności</a></p>' +
+      '<div class="row"><button type="button" class="btn sm grow" data-z="0">Nie zgadzam się</button><button type="button" class="btn sm grow" data-z="1">Zgadzam się</button></div>';
+    b.addEventListener('click', e => { const z = e.target.closest('[data-z]'); if (!z) return; ustawZgode(z.dataset.z === '1'); b.remove(); const us = $('#ust'); if (us) us.innerHTML = ustHtml(); });
+    document.body.appendChild(b);
   }
 
   // ==== USTAWIENIA (zębatka u góry) ========================================
@@ -1163,7 +1198,11 @@
       '<hr class="sep"><div class="stack"><b class="small">Zapis danych</b><p class="small muted">' +
       (CL ? 'Dane zapisują się prywatnie na Twoim koncie w chmurze (dostępne na każdym urządzeniu, na którym się zalogujesz) oraz w tej przeglądarce.' :
         'Teraz dane zapisują się tylko w tej przeglądarce. Rób czasem kopię zapasową.') + '</p>' +
-      '<div class="row"><button type="button" class="btn sm" data-a="kopiuj">Kopiuj kopię zapasową</button><button type="button" class="btn sm" data-a="importuj">Wczytaj kopię</button></div></div>';
+      '<div class="row"><button type="button" class="btn sm" data-a="kopiuj">Kopiuj kopię zapasową</button><button type="button" class="btn sm" data-a="importuj">Wczytaj kopię</button></div></div>' +
+      '<hr class="sep"><div class="stack"><h3>Prywatność</h3><label class="check"><input type="checkbox" data-a="ustGA"' + (zgoda() === '1' ? ' checked' : '') + '> Statystyki użycia (Google Analytics)</label>' +
+      '<p class="small muted">Tylko za Twoją zgodą: ile osób korzysta z aplikacji i których ekranów, bez treści treningów. Wyłączenie usuwa pliki cookie statystyk z tej przeglądarki.</p>' +
+      '<p class="small"><a href="regulamin.html">Regulamin</a> · <a href="prywatnosc.html">Polityka prywatności</a></p>' +
+      (window.KONTO ? '<div class="row"><button type="button" class="btn sm ghost danger" data-a="usunKonto">Usuń konto i wszystkie dane</button></div>' : '') + '</div>';
   }
   function kontoInfo() {
     if (window.KONTO) KONTO.kto().then(us => { const el = $('#ust-konto'); if (el) el.textContent = us ? 'Zalogowano: ' + (us.email || 'konto Google') + ' – dane zapisują się w chmurze i na tym telefonie.' : 'Nie zalogowano – dane są tylko na tym telefonie.'; }, () => { });
@@ -1203,26 +1242,26 @@
   }
   let FIN = null;
   function arkuszKoniec() {
-    const w = S.aktywny; if (!w) return;
-    const min = Math.max(1, Math.round((Date.now() - w.start) / 60000));
+    const w = obecny(); if (!w) return;
+    const ed = w !== S.aktywny, min = ed ? w.czasMin || 1 : Math.max(1, Math.round((Date.now() - w.start) / 60000));
     FIN = { czas: min, srpe: w.srpe, przed: w.przed, notatka: w.notatka || '' };
     const ok = w.cw.reduce((a, c) => a + ileS(c.serie.filter(s => s.ok && !s.r)), 0), wsz = w.cw.reduce((a, c) => a + ileS(robocze(c)), 0);
     const ton = w.cw.reduce((a, c) => a + c.serie.filter(s => s.ok && !s.r).reduce((b, s) => b + (s.kg || 0) * (s.p || 0), 0), 0);
-    sheet('<div class="sh-head"><div><span class="kicker">' + esc(w.nazwa) + '</span><h2>Zakończ trening</h2></div><button type="button" class="x-close" data-a="zamknij" aria-label="Wróć">×</button></div>' +
+    sheet('<div class="sh-head"><div><span class="kicker">' + esc(w.nazwa) + '</span><h2>' + (ed ? 'Czas, oceny i notatka' : 'Zakończ trening') + '</h2></div><button type="button" class="x-close" data-a="zamknij" aria-label="Wróć">×</button></div>' +
       '<div class="stats">' + stat(fmtMin(min), 'czas') + stat(fmtN(ok) + '/' + fmtN(wsz), 'serie') + stat(Math.round(ton).toLocaleString('pl-PL') + ' kg', 'objętość') + '</div>' +
       (ok < wsz ? '<p class="small muted">Niezaznaczone serie (' + fmtN(wsz - ok) + ') nie zostaną zapisane.</p>' : '') +
       '<label class="fld">Czas trwania (min)<input class="inp" id="fin-czas" data-fin="czas" type="number" inputmode="numeric" min="1" max="600" value="' + min + '"></label>' +
       '<div class="stack"><b>Intensywność treningu (sRPE)</b>' + skala('srpe', FIN.srpe, OPIS_SRPE) + '</div>' +
       '<div class="stack"><b>Zmęczenie przed treningiem</b>' + skala('przed', FIN.przed, OPIS_ZM) + '</div>' +
       '<label class="fld">Notatka<textarea class="inp" id="fin-not" data-fin="notatka" rows="2" placeholder="np. słabo spałem, nowy rekord na płaskiej">' + esc(FIN.notatka) + '</textarea></label>' +
-      '<button type="button" class="btn primary big block" data-a="zapiszTrening">Zapisz trening</button>');
+      '<button type="button" class="btn primary big block" data-a="' + (ed ? 'zapiszOceny">Zapisz' : 'zapiszTrening">Zapisz trening') + '</button>');
   }
   function zapiszTrening() {
     const w = S.aktywny; if (!w || !FIN) return;
     w.koniec = Date.now(); w.czasMin = Math.max(1, Math.round(+FIN.czas || 1)); w.srpe = FIN.srpe || null; w.przed = FIN.przed || null; w.notatka = FIN.notatka || '';
     w.cw = w.cw.map(c => Object.assign({}, c, { n: nazwaC(c), serie: c.serie.filter(s => s.ok) })).filter(c => c.serie.length);
     S.treningi[w.id] = w; S.aktywny = null;
-    zmienTrening(w); zmienAktywny(); stopPrzerwa(); ekranWylacz(); FIN = null; zamknij();
+    zmienTrening(w); zmienAktywny(); stopPrzerwa(); ekranWylacz(); FIN = null; zamknij(); zdarzenie('trening_zapis');
     toast('Trening zapisany'); idz('historia'); arkuszTrening(w.id);
   }
   function arkuszTrening(id) {
@@ -1237,8 +1276,22 @@
       w.cw.map(c => '<div class="stack" style="gap:4px"><b>' + esc(nazwaC(c)) + '</b><table class="sets-t">' + c.serie.map((s, j) => '<tr' + (s.r ? ' class="warm"' : '') + '><td>' + (s.r ? 'R' : c.serie.slice(0, j + 1).filter(x => !x.r && x.st === s.st).length) + (s.st || '') + '. ' + (s.kg != null ? fmtN(s.kg) + ' kg' : '–') + ' × ' + (s.p != null ? s.p : '–') + '</td><td>' + (s.rir != null ? 'RIR ' + (s.rir === -1 ? '−1' : s.rir) : '') + '</td></tr>').join('') + '</table></div>').join('') +
       '<div class="row"><button type="button" class="btn" data-a="edTrening" data-id="' + esc(w.id) + '">Edytuj</button><span class="grow"></span><button type="button" class="btn ghost danger" data-a="usunTrening" data-id="' + esc(w.id) + '">Usuń</button></div>');
   }
-  function arkuszCw(id) {
+  // Szczegóły otwarte z karty ćwiczenia w treningu: podpowiedzi i objaśnienia schowane z karty
+  function wTreningu(c) {
+    const w = obecny(), pr = ostatnio(c.ex, w.start), u = S.profil.ustawienia, ty = typowa(c.ex), proc = u.rozgProc || 80, rz = c.serie.some(s => s.r), A = strony(c);
+    let h = '<div class="stack"><h3>W tym treningu</h3>';
+    h += pr ? '<p class="last">Ostatnio (' + fmtD(pr.w.start) + '): ' + pr.serie.map(s => '<b>' + fmtSet(s) + '</b>').join(' · ') + '</p>' : '<p class="last">Pierwszy raz – wpisz ciężar i powtórzenia. Szare liczby to podpowiedź; ✓ wpisuje je za Ciebie.</p>';
+    const pp = propozycja(pr); if (pp) h += '<p class="last">Na dziś: ' + pp + '</p>';
+    const dz = w.przed && pr && pr.w.przed ? w.przed - pr.w.przed : 0;
+    if (Math.abs(dz) >= 2) h += '<p class="last">Zmęczenie dziś ' + w.przed + '/10, ostatnio ' + pr.w.przed + '/10 – ' + (dz > 0 ? 'spodziewaj się ok. ' + fmtN(dz * wspK().k * 100) + '% mniej siły; ten sam wynik to też postęp formy.' : 'jesteś świeższy, dobry dzień na progres.') + '</p>';
+    if (ty) h += '<p class="last">Typowa seria (ost. ' + ty.n + ' ' + odm(ty.n, 'trening', 'treningi', 'treningów') + '): <b>' + fmtN(ty.kg) + ' kg × ' + ty.p + '</b> · rozgrzewka ok. <b>' + fmtN(Math.round(ty.kg * proc / 50) / 2) + ' kg</b> (' + proc + '% ciężaru roboczego)</p>';
+    if (c.j) h += '<p class="last">Jednostronne: każda seria ma wiersz ' + A[0] + ' i ' + A[1] + ' (para = 1 seria do objętości), zaczynasz stroną ' + (A[0] === 'L' ? 'lewą' : 'prawą') + ' – zmienisz to w karcie. Po pierwszej stronie krótka przerwa (' + (u.przerwaJ || 15) + ' s). <button type="button" class="linkbtn" data-a="przerwaKrotka">Przerwa ' + (u.przerwaJ || 15) + ' s</button></p>';
+    if (rz) h += '<p class="last">Serie <b>R</b> to rozgrzewka – do objętości liczą się według szacowanego RIR (lekka, daleko od upadku = 0). Dotknij numeru serii, żeby zmienić typ.</p>';
+    return h + '<div class="row"><span class="grow"></span><button type="button" class="btn sm ghost danger" data-a="usunCw" data-k="' + c.k + '">Usuń z treningu</button></div></div>';
+  }
+  function arkuszCw(id, ck) {
     const e = cw(id); if (!e) return;
+    const wt = obecny(), ct = ck && wt && wt.cw.find(x => x.k === ck);
     const hist = historiaCw(id), dniPl = plan().dni.filter(d => d.sloty.some(s => s.ex === id || (s.alt || []).includes(id)));
     const k = KAT_MAP[e.kat];
     let hh = '';
@@ -1248,7 +1301,7 @@
         '<table class="sets-t">' + hist.slice(0, 6).map(x => '<tr><td>' + fmtD(x.t) + ' · ' + fmtN(x.n) + ' ser. · najlepsza ' + fmtSet(x.best) + (x.z ? ' · zmęcz. ' + x.z + '/10' : '') + '</td><td>' + fmtN(x.e1) + ' kg</td></tr>').join('') + '</table></div>';
     } else hh = '<p class="small muted">Brak historii – pojawi się po pierwszym treningu z tym ćwiczeniem.</p>';
     sheet('<div class="sh-head"><div><span class="kicker">' + esc(k ? (k.g === 'rece' ? 'Ręce · ' : k.g === 'nogi' ? 'Nogi · ' : '') + k.n : '') + ' · ' + esc(e.sp) + (e.j ? ' · jednostronne' : '') + '</span><h2>' + esc(e.n) + '</h2></div><button type="button" class="x-close" data-a="zamknij" aria-label="Zamknij">×</button></div>' +
-      '<p class="naco"><b>Na co:</b> ' + esc(naCo(e)) + '</p>' + (e.j && BAD.jedno ? '<p class="small muted">' + esc(BAD.jedno) + '</p><details><summary class="small">Źródła</summary><ul class="src">' + (BAD.jednoZr || []).map(zrHtml).join('') + '</ul></details>' : '') + (e.o ? '<p>' + esc(e.o) + '</p>' : '') + miniAnat(e.m) + legRol + '<div class="stack" style="gap:6px">' + listaRol(e.m) + '</div>' +
+      (ct ? wTreningu(ct) : '') + '<p class="naco"><b>Na co:</b> ' + esc(naCo(e)) + '</p>' + (e.j && BAD.jedno ? '<p class="small muted">' + esc(BAD.jedno) + '</p><details><summary class="small">Źródła</summary><ul class="src">' + (BAD.jednoZr || []).map(zrHtml).join('') + '</ul></details>' : '') + (e.o ? '<p>' + esc(e.o) + '</p>' : '') + miniAnat(e.m) + legRol + '<div class="stack" style="gap:6px">' + listaRol(e.m) + '</div>' +
       (dniPl.length ? '<p class="small">W planie: <b>' + dniPl.map(d => esc(d.nazwa)).join(', ') + '</b></p>' : '') + hh +
       '<div class="row"><button type="button" class="btn" data-a="edCw" data-id="' + esc(id) + '">Edytuj mięśnie i opis</button><button type="button" class="btn" data-a="doPlanu" data-id="' + esc(id) + '">Dodaj do planu</button><span class="grow"></span>' +
       (S.profil.wlasne[id] ? '<button type="button" class="btn ghost danger" data-a="usunWlasne" data-id="' + esc(id) + '">Usuń</button>' : '') +
@@ -1484,11 +1537,17 @@
       if (!c.serie[j].r && robocze(c).length <= 1) { toast('Zostaw min. 1 serię roboczą albo usuń całe ćwiczenie'); return; }
       c.serie.splice(j, 1); zmienObecny(); render();
     },
-    plusSeria: el => { const w = obecny(), c = w && w.cw.find(x => x.k === el.dataset.k); if (!c) return; c.serie.push(...nowe(c.j, 0)); zmienObecny(); render(); },
+    plusSeria: el => { const w = obecny(), c = w && w.cw.find(x => x.k === el.dataset.k); if (!c) return; c.serie.push(...nowe(c, 0)); zmienObecny(); render(); },
     cwJedno: el => {
       const w = obecny(), c = w && w.cw.find(x => x.k === el.dataset.k); if (!c) return;
       ustawJedno(c, !c.j); ustawCw(c.ex, 'j', c.j); zmienObecny(); render();
       toast(c.j ? 'Jednostronne: każda seria ma L i P' : 'Obustronne: serie połączone');
+    },
+    cwStrona: el => {
+      const w = obecny(), c = w && w.cw.find(x => x.k === el.dataset.k), v = el.dataset.v; if (!c || !c.j || strony(c)[0] === v) return;
+      c.serie.map((s, j) => [j, partner(c, j)]).filter(([j, k]) => k > j).forEach(([j, k]) => { const t = c.serie[j]; c.serie[j] = c.serie[k]; c.serie[k] = t; });
+      c.pp = v; ustawCw(c.ex, 'pp', v); zmienObecny(); render();
+      toast(v === 'P' ? 'Zaczynasz prawą stroną' : 'Zaczynasz lewą stroną');
     },
     cwPrzerwa: el => {
       const w = obecny(), c = w && w.cw.find(x => x.k === el.dataset.k), e = c && cw(c.ex); if (!e) return;
@@ -1524,12 +1583,18 @@
     },
     usunTrening: el => { const id = el.dataset.id; potwierdz('Usunąć ten trening z historii?', () => { delete S.treningi[id]; oznacz(id); render(); toast('Usunięto'); }, 'Usuń'); },
     pokazTrening: el => arkuszTrening(el.dataset.id),
-    wiecejHist: () => { UI.ileHist = (UI.ileHist || 30) + 30; render(); },
+    calaHist: () => arkuszHistoria(),
+    ocenyEd: () => arkuszKoniec(),
+    zapiszOceny: () => {
+      const w = S.edycja && S.treningi[S.edycja]; if (!w || !FIN) return;
+      w.czasMin = Math.max(1, Math.round(+FIN.czas || 1)); w.srpe = FIN.srpe || null; w.przed = FIN.przed || null; w.notatka = FIN.notatka || '';
+      zmienTrening(w); FIN = null; zamknij(); render(); toast('Zapisano czas, oceny i notatkę');
+    },
     przerwaDod: el => { PRZ.koniec += (+el.dataset.v) * 1000; PRZ.dl = Math.max(PRZ.dl, PRZ.koniec - Date.now()); dzwiek((PRZ.koniec - Date.now()) / 1000); zapiszPrzerwe(); tikPrzerwa(); },
     przerwaStop: () => stopPrzerwa(),
     pick: el => { const cb = PK && PK.cb; const id = el.dataset.id; zamknij(); if (cb) cb(id); },
     pkKat: el => { PK.kat = el.dataset.v; rPicker(); },
-    exInfo: el => arkuszCw(el.dataset.id),
+    exInfo: el => arkuszCw(el.dataset.id, el.dataset.k),
     // plan
     edSlot: el => arkuszSlot(el.dataset.d, el.dataset.s),
     edDzien: el => arkuszDzien(el.dataset.d),
@@ -1629,6 +1694,8 @@
     kontoOkno: () => { zamknij(); if (window.KONTO) KONTO.otworz(); },
     motyw: el => { S.profil.ustawienia.motyw = el.dataset.v; zmienProfil(); render(); },
     formaInfo: () => arkuszForma(),
+    ustGA: el => { ustawZgode(el.checked); toast(el.checked ? 'Statystyki włączone – dzięki!' : 'Statystyki wyłączone'); },
+    usunKonto: () => { zamknij(); KONTO.usun(); },
     aiOkno: () => arkuszAI(),
     aiPlan: () => aiPlan(),
     aiPytaj: () => aiPytaj(),
@@ -1645,7 +1712,7 @@
       if (!s.r && robocze(c).length <= (p ? 2 : 1)) { toast('Zostaw min. 1 serię roboczą'); return; }
       s.r = s.r ? 0 : 1; if (p) p.r = s.r; zmienObecny(); render();
     },
-    plusR: el => { const w = obecny(), c = w && w.cw.find(x => x.k === el.dataset.k); if (!c) return; c.serie.splice(c.serie.filter(s => s.r).length, 0, ...nowe(c.j, 1)); zmienObecny(); render(); },
+    plusR: el => { const w = obecny(), c = w && w.cw.find(x => x.k === el.dataset.k); if (!c) return; c.serie.splice(c.serie.filter(s => s.r).length, 0, ...nowe(c, 1)); zmienObecny(); render(); },
     przerwaKrotka: () => startPrzerwa(S.profil.ustawienia.przerwaJ || 15),
     slotRozg: el => { const { dId, sId } = UI.slot; edytujPlan(p => { const s = p.dni.find(d => d.id === dId).sloty.find(x => x.id === sId); s.rozg = Math.max(0, Math.min(4, rozgSlot(s) + (+el.dataset.v))); }); render(); arkuszSlot(dId, sId); },
     planRozg: el => { const v = +el.dataset.v; edytujPlan(p => { p.rozg = v; }); render(); },
@@ -1815,6 +1882,8 @@
   window.addEventListener('resize', ustawWys); ustawWys();
   wczytajLokalnie();
   route();
+  if (zgoda() === '1') gaStart();
+  banerZgody();
   wznowPrzerwe(); ekranWlacz();
   statusSync(window.claude ? 'laczenie' : 'lokalnie');
   setTimeout(initChmura, 0);
