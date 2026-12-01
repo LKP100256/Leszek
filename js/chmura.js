@@ -97,6 +97,9 @@
     } catch (e) { info(BLEDY[e.code] || 'Błąd: ' + (e.code || e.message)); }
   }
 
+  // dla ustawień w app.js (zębatka u góry): kto jest zalogowany i otwarcie okna konta
+  window.KONTO = { otworz: () => otworz().catch(() => { }), kto: () => laduj().then(f => f.kto) };
+
   const st = document.getElementById('sync');
   st.setAttribute('role', 'button'); st.tabIndex = 0; st.title = 'Konto i zapis w chmurze'; st.style.cursor = 'pointer';
   st.addEventListener('click', () => otworz().catch(() => { }));
