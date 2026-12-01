@@ -38,6 +38,8 @@ window.BADANIA = {
     refalo24: { t: 'Refalo i in. 2024, J Sports Sci 42(1):85–101 – upadek vs 1–2 RIR u trenujących', u: 'https://pubmed.ncbi.nlm.nih.gov/38393985/' },
     schoenfeld16: { t: 'Schoenfeld i in. 2016, Sports Med 46(11):1689–1697 – częstotliwość: 2× w tygodniu lepiej niż 1×', u: 'https://pubmed.ncbi.nlm.nih.gov/27102172/' },
     grgic19: { t: 'Grgic, Schoenfeld, Latella 2019, J Sci Med Sport 22(3):361–370 – częstotliwość a hipertrofia (przegląd)', u: 'https://pubmed.ncbi.nlm.nih.gov/30236847/' },
+    laurent11: { t: 'Laurent i in. 2011, J Strength Cond Res 25(3):620–628 – skala odczuwanej regeneracji (PRS) a wynik w kolejnym wysiłku', u: 'https://pubmed.ncbi.nlm.nih.gov/20581704/' },
+    tolusso22: { t: 'Tolusso i in. 2022, Int J Sports Physiol Perform 17(6):886–892 – PRS po przysiadach; związek z wynikiem jest indywidualny', u: 'https://doi.org/10.1123/ijspp.2021-0360' },
     strengthlevel: { t: 'Strength Level – normy siłowe względem masy ciała (dane zgłaszane przez użytkowników, nie badanie naukowe)', u: 'https://strengthlevel.com/strength-standards/male/kg' },
     hermann24: { t: 'Hermann, …, Schoenfeld 2024 (preprint SportRxiv) – jedna seria do upadku vs 2 RIR u trenujących, 8 tyg.: przyrost częściej na korzyść upadku, różnice umiarkowane', u: 'https://sportrxiv.org/index.php/server/preprint/download/484/1032/967' },
     remmert25: { t: 'Remmert, Pelland i in. 2025 (preprint SportRxiv) – objętość na sesję: malejące korzyści, plateau przyrostu ok. 11 serii na partię w sesji', u: 'https://sportrxiv.org/index.php/server/preprint/view/537' },
@@ -191,8 +193,8 @@ window.BADANIA = {
     pushdown_linka: { n: 'prostowanie ramion na wyciągu', m: [0.7, 1.05], k: [0.45, 0.7] }, pushdown_drazek: { n: 'prostowanie ramion na wyciągu', m: [0.7, 1.05], k: [0.45, 0.7] },
     pushdown_single: { n: 'prostowanie ramion na wyciągu (×2 – jednorącz)', m: [0.7, 1.05], k: [0.45, 0.7], x: 2 },
     lydki_siedzac: { n: 'wspięcia siedząc', m: [1.25, 1.75], k: [1, 1.75] }, shoulder_press: { n: 'wyciskanie nad głowę siedząc', m: [1, 1.25], k: [0.5, 0.75] },
-    uginanie_hantle: { n: 'uginanie hantli (na hantlę)', m: [0.25, 0.35] },
-    wznosy_linka: { n: 'wznosy bokiem na wyciągu', m: [0.23, 0.45] }, wznosy_zza: { n: 'wznosy bokiem na wyciągu', m: [0.23, 0.45] }, wznosy_sprzed: { n: 'wznosy bokiem na wyciągu', m: [0.23, 0.45] }
+    uginanie_hantle: { n: 'uginanie hantli (na hantlę)', m: [0.25, 0.35], j: 1 },
+    wznosy_linka: { n: 'wznosy bokiem na wyciągu', m: [0.23, 0.45], j: 1 }, wznosy_zza: { n: 'wznosy bokiem na wyciągu', m: [0.23, 0.45], j: 1 }, wznosy_sprzed: { n: 'wznosy bokiem na wyciągu', m: [0.23, 0.45], j: 1 }
   },
   jedno: 'Ćwiczenie jednostronne: na jedną kończynę zwykle wygenerujesz więcej siły niż w wersji obustronnej (deficyt obustronny, najczęściej kilka–kilkanaście procent, większy w dużych, wielostawowych ćwiczeniach nóg). Między stronami zrób krótką przerwę (ok. 10–30 s): w trakcie ciężkiej serii ciśnienie tętnicze mocno rośnie, a po jej przerwaniu szybko spada.',
   jednoZr: ['bld21', 'biolsport15', 'macdougall85'],
