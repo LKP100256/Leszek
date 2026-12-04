@@ -347,13 +347,20 @@
     if (r >= 10) return 0;                                // np. lekka rozgrzewka
     if (r > 6) return 0.75 * (10 - r) / 4;
     if (r > 5) return 0.8 - 0.05 * (r - 5);
-    const k = String(Math.round(Math.max(0, r))), u = S.profil.ustawienia.mnRir || {};
-    return u[k] != null ? u[k] : MN_DOM[k];
+    // v1.10 – płynnie między pełnymi RIR (Robinson 2024: zależność liniowa), np. RIR 2,5 → 0,965 zamiast skoku 1 → 0,93
+    const u = S.profil.ustawienia.mnRir || {}, t = k => u[k] != null ? u[k] : MN_DOM[k];
+    if (r <= 0) return t(0);
+    const a = Math.floor(r), f = r - a;
+    return f ? t(a) + (t(a + 1) - t(a)) * f : t(a);
   }
+  // v1.10 – ciężar względem 1RM: od ok. 40% 1RM przyrost podobny (przy tej samej bliskości upadku), przy 20% wyraźnie mniejszy
+  // (Lasevicius 2018) → czynnik 1 od 40%, liniowo do 0,5 przy 20% i niżej. Dotyczy rozgrzewki (seria robocza zawsze ≥ 40%).
+  const czynnikObc = f => f >= 0.4 ? 1 : f <= 0.2 ? 0.5 : 0.5 + 2.5 * (f - 0.2);
   // v1.10 – szacowany RIR serii rozgrzewkowej z serii roboczej (wzór Brzyckiego: w zakresie 1–12 powt. trafniejszy niż Epley,
   // który przy lżejszym ciężarze zawyża liczbę powtórzeń do upadku). Np. robocza 100 kg × 6, rozgrzewka 80 kg × 9 → RIR ≈ 3 – prawie pełna seria.
   // ref = { kg, n }, n = powtórzenia + RIR serii roboczej; wynik = RIR rozgrzewki (kg × p)
-  const rirZRef = (kg, p, ref) => { const rm = ref.kg * 36 / (37 - Math.min(ref.n, 30)); return Math.max(0, 37 - 36 * kg / rm - p); };
+  const rmRef = ref => ref.kg * 36 / (37 - Math.min(ref.n, 30));
+  const rirZRef = (kg, p, ref) => Math.max(0, 37 - 36 * kg / rmRef(ref) - p);
   // najmocniejsza seria robocza ćwiczenia jako punkt odniesienia (wg Brzyckiego)
   function refRob(serie) {
     let b = null, be = 0;
@@ -362,14 +369,15 @@
   }
   // mnożnik jednej serii R: wpisany RIR → wg niego; inaczej szacunek z ciężaru i powtórzeń względem serii roboczej
   // RIR serii R: wpisany; „5+” (najwyższy wybór) to „5 albo więcej” – wtedy bierz szacunek, jeśli jest wyższy (np. 50% × 5 → RIR ≈ 20 → 0)
+  // f = ciężar ÷ szac. 1RM (do czynnika obciążenia)
   function rirRozg(s, ref) {
-    const wpis = s.rir != null && s.rir !== '', est = ref && s.kg && s.p != null ? rirZRef(s.kg, s.p, ref) : null;
-    if (wpis) return { r: +s.rir >= 5 && est != null ? Math.max(+s.rir, est) : +s.rir, wpis: true };
-    return est != null ? { r: est, wpis: false } : null;
+    const wpis = s.rir != null && s.rir !== '', ok = ref && s.kg && s.p != null, est = ok ? rirZRef(s.kg, s.p, ref) : null, f = ok ? s.kg / rmRef(ref) : 1;
+    if (wpis) return { r: +s.rir >= 5 && est != null ? Math.max(+s.rir, est) : +s.rir, wpis: true, f };
+    return est != null ? { r: est, wpis: false, f } : null;
   }
   function mnRozgS(s, ref) {
     if (!mnOn()) return 0;
-    const x = rirRozg(s, ref); if (x) return mnRir(x.r);
+    const x = rirRozg(s, ref); if (x) return mnRir(x.r) * czynnikObc(x.f);
     return S.profil.ustawienia.rozgCiezka ? mnRir(1) : 0;
   }
   // v1.10 – rozgrzewka w planie: średni mnożnik Twoich serii R z ostatnich (≤ 3) treningów tego ćwiczenia;
@@ -391,8 +399,8 @@
   // rozgrzewka ustawiona w planie: % ciężaru roboczego × powtórzenia → szac. RIR (Brzycki) względem serii roboczej (powt. + docelowy RIR)
   function rozgUst(s, ex, rir) {
     if (!s || !s.rozgP) return null;
-    const pw = powtRob(ex), p = s.rozgPow || pw, r = rirZRef(s.rozgP / 100, p, { kg: 1, n: pw + Math.max(0, +rir || 0) });
-    return { proc: s.rozgP, p, pw, rir: r, mn: mnOn() ? mnRir(r) : 0 };
+    const pw = powtRob(ex), p = s.rozgPow || pw, ref = { kg: 1, n: pw + Math.max(0, +rir || 0) }, r = rirZRef(s.rozgP / 100, p, ref), f = s.rozgP / 100 / rmRef(ref);
+    return { proc: s.rozgP, p, pw, rir: r, f, mn: mnOn() ? mnRir(r) * czynnikObc(f) : 0 };
   }
   // kolejność: ustawienie przy ćwiczeniu w planie → Twoja historia → „ciężka rozgrzewka” → % z ustawień × 8 powt.
   function mnRozgPlan(rir, ex, s) {
@@ -1366,7 +1374,7 @@
       const ref = refRob(c.serie) || (pr ? refRob(pr.serie) : null);
       const zr = c.serie.filter(s => s.r && s.ok && s.kg && s.p != null).map(s => {
         const x = rirRozg(s, ref), pokaz = x && (!x.wpis || x.r !== +s.rir);
-        return '<b>' + fmtSet(s) + '</b>' + (ref ? ' = ' + Math.round(s.kg / ref.kg * 100) + '% roboczego' : '') + (pokaz ? ', szac. RIR ≈ ' + fmtN(Math.round(x.r * 10) / 10) : '') + ' → ' + serMn(mnRozgS(s, ref));
+        return '<b>' + fmtSet(s) + '</b>' + (ref ? ' = ' + Math.round(s.kg / ref.kg * 100) + '% roboczego (≈ ' + Math.round(s.kg / rmRef(ref) * 100) + '% 1RM)' : '') + (pokaz ? ', szac. RIR ≈ ' + fmtN(Math.round(x.r * 10) / 10) : '') + ' → ' + serMn(mnRozgS(s, ref));
       });
       h += '<p class="last">Serie <b>R</b> to rozgrzewka. Do objętości liczą się według RIR (wpisanego albo szacowanego z ciężaru i powtórzeń względem serii roboczej): ciężka, blisko upadku – prawie jak seria robocza, lekka (np. 50% daleko od upadku) – 0. Dotknij numeru serii, żeby zmienić typ.' + (zr.length ? '<br>' + zr.join('<br>') : '') + '</p>';
     }
@@ -1404,12 +1412,12 @@
       [['0', 'Obie naraz'], ['L', 'Najpierw L'], ['P', 'Najpierw P']].map(([k, n]) => '<button type="button" data-a="slotJedno" data-id="' + esc(id) + '" data-v="' + k + '" aria-pressed="' + (v === k) + '"' + (v === k ? ' class="on"' : '') + '>' + n + '</button>').join('') + '</div></div>';
   }
   // v1.10 – jak ciężka jest rozgrzewka tego ćwiczenia w planie: % ciężaru roboczego × powtórzenia (Auto = z Twoich treningów)
-  const serMn = x => { const r = Math.round(x * 100) / 100; return '<b>' + fmtN(r) + '</b> ' + (r === 1 ? 'seria' : 'serii'); };
+  const serMn = x => { const r = Math.round(x * 100) / 100; return '<b>' + String(r).replace('.', ',') + '</b> ' + (r === 1 ? 'seria' : 'serii'); };
   function rozgPlanUI(s) {
     const ex = wybor(s), r = rirSlot(s), ru = rozgUst(s, ex, r);
     let wyn;
     if (!mnOn()) wyn = 'Mnożniki objętości są wyłączone – rozgrzewka się nie liczy.';
-    else if (ru) wyn = 'Seria robocza ≈ ' + ru.pw + ' powt. + RIR ' + fmtRir(r) + ' → rozgrzewka ' + ru.proc + '% × ' + ru.p + ' to RIR ≈ ' + fmtN(Math.round(ru.rir * 10) / 10) + ', liczy się jak ' + serMn(ru.mn) + '.';
+    else if (ru) wyn = 'Seria robocza ≈ ' + ru.pw + ' powt. + RIR ' + fmtRir(r) + ' → rozgrzewka ' + ru.proc + '% × ' + ru.p + ' (≈ ' + Math.round(ru.f * 100) + '% 1RM) to RIR ≈ ' + fmtN(Math.round(ru.rir * 10) / 10) + ', liczy się jak ' + serMn(ru.mn) + '.';
     else { const h = mnRozgHist(ex); wyn = h != null ? 'Z Twoich ostatnich treningów: każda seria R liczy się jak ' + serMn(h) + '.' : 'Brak historii – liczę jak ' + serMn(mnRozgPlan(r, null)) + ' (ustawienia rozgrzewki).'; }
     return '<div class="stack"><b class="small">Ciężar rozgrzewki <small class="muted">– % ciężaru roboczego</small></b><div class="seg">' + seg('slotRozgP', [[0, 'Auto'], [50, '50%'], [60, '60%'], [70, '70%'], [80, '80%'], [90, '90%']], s.rozgP || 0) + '</div>' +
       (ru ? '<div class="row between"><b class="small">Powtórzenia w rozgrzewce</b><div class="stepper"><button type="button" data-a="slotRozgPow" data-v="-1" aria-label="Mniej powtórzeń">−</button><b>' + ru.p + '</b><button type="button" data-a="slotRozgPow" data-v="1" aria-label="Więcej powtórzeń">+</button></div></div>' : '') +
