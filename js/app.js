@@ -1280,7 +1280,7 @@
       '<hr class="sep"><div class="stack"><b class="small">Zapis danych</b><p class="small muted">' +
       (CL ? 'Dane zapisują się prywatnie na Twoim koncie w chmurze (dostępne na każdym urządzeniu, na którym się zalogujesz) oraz w tej przeglądarce.' :
         'Teraz dane zapisują się tylko w tej przeglądarce. Rób czasem kopię zapasową.') + '</p>' +
-      '<div class="row"><button type="button" class="btn sm" data-a="kopiuj">Kopiuj kopię zapasową</button><button type="button" class="btn sm" data-a="importuj">Wczytaj kopię</button></div></div>' +
+      '<div class="row"><button type="button" class="btn sm" data-a="kopiaPlik">Pobierz plik kopii</button><button type="button" class="btn sm" data-a="kopiuj">Kopiuj kopię zapasową</button><button type="button" class="btn sm" data-a="importuj">Wczytaj kopię</button></div></div>' +
       '<hr class="sep"><div class="stack"><h3>Prywatność</h3><label class="check"><input type="checkbox" data-a="ustGA"' + (zgoda() === '1' ? ' checked' : '') + '> Statystyki użycia (Google Analytics)</label>' +
       '<p class="small muted">Tylko za Twoją zgodą: ile osób korzysta z aplikacji i których ekranów, bez treści treningów. Wyłączenie usuwa pliki cookie statystyk z tej przeglądarki.</p>' +
       '<p class="small"><a href="regulamin.html">Regulamin</a> · <a href="prywatnosc.html">Polityka prywatności</a></p>' +
@@ -1772,6 +1772,14 @@
     ustRegen: el => { S.profil.ustawienia.regen = el.checked; zmienProfil(); },
     ustEkran: el => { S.profil.ustawienia.ekran = el.checked; zmienProfil(); if (el.checked) ekranWlacz().then(render); else { ekranWylacz(); render(); } },
     ustAB: () => { S.profil.ustawienia.odwrocAB = !S.profil.ustawienia.odwrocAB; zmienProfil(); render(); toast('W tym tygodniu: wariant ' + wariant()); },
+    // v1.10 – kopia jako plik .json (na telefonie trafia do Pobranych)
+    kopiaPlik: () => {
+      const txt = JSON.stringify({ wersja: 1, data: new Date().toISOString(), profil: S.profil, treningi: S.treningi });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' }));
+      a.download = 'progress-kopia-' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      toast('Pobrano kopię (' + Object.keys(S.treningi).length + ' treningów)');
+    },
     kopiuj: () => {
       const txt = JSON.stringify({ wersja: 1, data: new Date().toISOString(), profil: S.profil, treningi: S.treningi });
       const pokaz = () => sheet('<div class="sh-head"><h2>Kopia zapasowa</h2><button type="button" class="x-close" data-a="zamknij" aria-label="Zamknij">×</button></div><p class="small muted">Zaznacz cały tekst i skopiuj go, np. do notatki albo maila do siebie.</p><textarea class="inp" rows="8" readonly>' + esc(txt) + '</textarea>');
