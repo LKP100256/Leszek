@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Trening siłowy</title>
+<title>Progress</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="ikony/192.png">
 <meta name="theme-color" content="#eceef2" media="(prefers-color-scheme: light)">
@@ -15,9 +15,17 @@
 <script>try { var m = localStorage.getItem('trening-motyw'); if (m === 'light' || m === 'dark') document.documentElement.dataset.theme = m; } catch (e) { }</script>
 </head>
 <body>
+<div id="splash" class="splash" role="status" aria-label="Ładowanie aplikacji Progress">
+  <div class="splash-in">
+    <div class="splash-mark" aria-hidden="true"><span class="brand-mark"></span></div>
+    <div class="splash-name">Progress</div>
+    <div class="splash-tag">Trening oparty na badaniach</div>
+    <div class="splash-bar" aria-hidden="true"><i></i></div>
+  </div>
+</div>
 <header class="top">
   <div class="top-in">
-    <a class="brand" href="#trening"><span class="brand-mark" aria-hidden="true"></span><span>Trening siłowy</span></a>
+    <a class="brand" href="#trening"><span class="brand-mark" aria-hidden="true"></span><span>Progress</span></a>
     <div class="top-r">
       <div id="sync" class="sync" aria-live="polite"><i></i><span>Ładowanie…</span></div>
       <button type="button" class="gear" data-a="ustOkno" aria-label="Ustawienia"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>

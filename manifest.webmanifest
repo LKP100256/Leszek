@@ -1,6 +1,7 @@
 {
-  "name": "Trening siłowy",
-  "short_name": "Trening",
+  "name": "Progress",
+  "short_name": "Progress",
+  "description": "Dziennik treningu siłowego oparty na badaniach: serie, RIR, objętość na mięsień, progres.",
   "lang": "pl",
   "start_url": "./",
   "scope": "./",

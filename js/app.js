@@ -1,5 +1,5 @@
 /* ==========================================================================
-   app.js — logika aplikacji „Trening siłowy”
+   app.js — logika aplikacji „Progress”
    --------------------------------------------------------------------------
    Sekcje pliku (szukaj nagłówków „// ====”):
    NARZĘDZIA · STAN I ZAPIS · CHMURA · ĆWICZENIA · PLAN · OBJĘTOŚĆ I KOLORY
@@ -350,13 +350,59 @@
     const k = String(Math.round(Math.max(0, r))), u = S.profil.ustawienia.mnRir || {};
     return u[k] != null ? u[k] : MN_DOM[k];
   }
-  // seria rozgrzewkowa w planie: „ciężka rozgrzewka” = jak seria robocza o 1 RIR dalej od upadku; inaczej szacunek z % ciężaru roboczego (8 powt., Epley)
-  function mnRozgPlan(rir) {
-    const u = S.profil.ustawienia, r = Math.max(0, +rir || 0); if (!mnOn()) return 0;
-    if (u.rozgCiezka) return mnRir(r + 1);
-    const x = (u.rozgProc || 80) / 100; return mnRir(30 * ((1 + (8 + r) / 30) / x - 1) - 8);
+  // v1.10 – szacowany RIR serii rozgrzewkowej z serii roboczej (wzór Brzyckiego: w zakresie 1–12 powt. trafniejszy niż Epley,
+  // który przy lżejszym ciężarze zawyża liczbę powtórzeń do upadku). Np. robocza 100 kg × 6, rozgrzewka 80 kg × 9 → RIR ≈ 3 – prawie pełna seria.
+  // ref = { kg, n }, n = powtórzenia + RIR serii roboczej; wynik = RIR rozgrzewki (kg × p)
+  const rirZRef = (kg, p, ref) => { const rm = ref.kg * 36 / (37 - Math.min(ref.n, 30)); return Math.max(0, 37 - 36 * kg / rm - p); };
+  // najmocniejsza seria robocza ćwiczenia jako punkt odniesienia (wg Brzyckiego)
+  function refRob(serie) {
+    let b = null, be = 0;
+    for (const s of serie) { if (!s.ok || s.r || !s.kg || s.p == null) continue; const n = s.p + Math.max(0, s.rir || 0), e = s.kg / (37 - Math.min(n, 30)); if (e > be) { be = e; b = { kg: s.kg, n }; } }
+    return b;
   }
-  const efSlotu = (s, n) => { const r = rirSlot(s); return n * mnRir(r) + rozgSlot(s) * mnRozgPlan(r); };
+  // mnożnik jednej serii R: wpisany RIR → wg niego; inaczej szacunek z ciężaru i powtórzeń względem serii roboczej
+  // RIR serii R: wpisany; „5+” (najwyższy wybór) to „5 albo więcej” – wtedy bierz szacunek, jeśli jest wyższy (np. 50% × 5 → RIR ≈ 20 → 0)
+  function rirRozg(s, ref) {
+    const wpis = s.rir != null && s.rir !== '', est = ref && s.kg && s.p != null ? rirZRef(s.kg, s.p, ref) : null;
+    if (wpis) return { r: +s.rir >= 5 && est != null ? Math.max(+s.rir, est) : +s.rir, wpis: true };
+    return est != null ? { r: est, wpis: false } : null;
+  }
+  function mnRozgS(s, ref) {
+    if (!mnOn()) return 0;
+    const x = rirRozg(s, ref); if (x) return mnRir(x.r);
+    return S.profil.ustawienia.rozgCiezka ? mnRir(1) : 0;
+  }
+  // v1.10 – rozgrzewka w planie: średni mnożnik Twoich serii R z ostatnich (≤ 3) treningów tego ćwiczenia;
+  // bez historii: „ciężka rozgrzewka” = jak seria robocza o 1 RIR dalej od upadku, inaczej % ciężaru roboczego × 8 powt.
+  let RH = null;
+  function mnRozgHist(ex) {
+    if (RH && RH.has(ex)) return RH.get(ex);
+    let suma = 0, ile = 0, tr = 0;
+    for (const w of treningiLista()) {
+      const c = w.cw.find(x => x.ex === ex && x.serie.some(s => s.ok && s.r && s.kg && s.p != null)); if (!c) continue;
+      const ref = refRob(c.serie); if (!ref) continue;
+      for (const s of c.serie) if (s.ok && s.r && s.kg && s.p != null) { suma += mnRozgS(s, ref); ile++; }
+      if (++tr >= 3) break;
+    }
+    const v = ile ? suma / ile : null; if (RH) RH.set(ex, v); return v;
+  }
+  // powtórzenia serii roboczej do szacunku rozgrzewki w planie: typowa seria z historii, inaczej 8
+  const powtRob = ex => { const t = ex ? typowa(ex) : null; return t && t.p ? t.p : 8; };
+  // rozgrzewka ustawiona w planie: % ciężaru roboczego × powtórzenia → szac. RIR (Brzycki) względem serii roboczej (powt. + docelowy RIR)
+  function rozgUst(s, ex, rir) {
+    if (!s || !s.rozgP) return null;
+    const pw = powtRob(ex), p = s.rozgPow || pw, r = rirZRef(s.rozgP / 100, p, { kg: 1, n: pw + Math.max(0, +rir || 0) });
+    return { proc: s.rozgP, p, pw, rir: r, mn: mnOn() ? mnRir(r) : 0 };
+  }
+  // kolejność: ustawienie przy ćwiczeniu w planie → Twoja historia → „ciężka rozgrzewka” → % z ustawień × 8 powt.
+  function mnRozgPlan(rir, ex, s) {
+    const u = S.profil.ustawienia, r = Math.max(0, +rir || 0); if (!mnOn()) return 0;
+    const ru = rozgUst(s, ex, r); if (ru) return ru.mn;
+    const h = ex ? mnRozgHist(ex) : null; if (h != null) return h;
+    if (u.rozgCiezka) return mnRir(r + 1);
+    return mnRir(rirZRef((u.rozgProc || 80) / 100, 8, { kg: 1, n: 8 + r }));
+  }
+  const efSlotu = (s, n, ex) => { const r = rirSlot(s), e = ex || wybor(s); return n * mnRir(r) + rozgSlot(s) * mnRozgPlan(r, e, s); };
   const fSesja = x => !mnOn() || x <= 6 ? x : x <= 11 ? 6 + (x - 6) * 0.6 : 9 + (x - 11) * 0.2;
   function zsumuj(sesje, od) {
     // malejące korzyści w jednej sesji (Remmert 2025); częstotliwość sama nie zmienia przyrostu (Pelland 2026)
@@ -373,13 +419,13 @@
     return out;
   }
   function objPlan() {
-    const pl = plan(), dni = [], luz = [];
+    const pl = plan(), dni = [], luz = []; RH = new Map();
     for (const d of pl.dni) {
       const acc = nowyAcc();
       for (const s of d.sloty) { const e = cw(wybor(s)), n = +s.serie || 0; acc.serie += n; if (e && n) dolicz(acc, e.m, efSlotu(s, n), e); }
       if (d.dzien != null) dni.push({ t: ((d.dzien + 6) % 7) * DZIEN, acc }); else luz.push(acc);
     }
-    dni.sort((a, b) => a.t - b.t);
+    dni.sort((a, b) => a.t - b.t); RH = null;
     return zsumuj(dni.map(x => ({ t: x.t - 7 * DZIEN, acc: x.acc })).concat(dni, luz.map((acc, i) => ({ t: (8 + i * 3) * DZIEN, acc }))), 0);
   }
   function treningiLista() { return Object.values(S.treningi).sort((a, b) => b.start - a.start); }
@@ -388,12 +434,12 @@
   function accSesji(w) {
     const acc = nowyAcc();
     for (const c of w.cw) {
-      let b = 0; for (const s of c.serie) if (s.ok && !s.r && s.kg && s.p != null) b = Math.max(b, e1rm(s));
+      const ref = refRob(c.serie);
       let n = 0, cnt = 0;
       for (const s of c.serie) {
         if (!s.ok) continue;
         const w8 = wagaS(s);
-        if (s.r) n += w8 * (!mnOn() ? 0 : s.rir != null && s.rir !== '' ? mnRir(s.rir) : b && s.kg && s.p != null ? mnRir(30 * (b / s.kg - 1) - s.p) : S.profil.ustawienia.rozgCiezka ? mnRir(1) : 0);
+        if (s.r) n += w8 * mnRozgS(s, ref);
         else { cnt += w8; n += w8 * mnRir(s.rir); }
       }
       acc.serie += cnt; const e = cw(c.ex); if (e && n) dolicz(acc, e.m, n, e);
@@ -684,6 +730,31 @@
     }
     return null;
   }
+  // v1.10 – Net progression (jak w Tracked): każda zrobiona seria robocza porównana z serią o tym samym numerze (i stronie) z poprzedniego razu.
+  // Werdykt z siły serii wg Brzyckiego (ciężar × (powt. + RIR)) – ten sam wynik przy wyższym RIR = lepiej; ±0,5% = tak samo.
+  const silaS = s => s.kg ? s.kg * 36 / (37 - Math.min(30, s.p + Math.max(0, s.rir || 0))) : s.p + Math.max(0, s.rir || 0);
+  function netProg(c, przed) {
+    const pr = ostatnio(c.ex, przed); if (!pr) return null;
+    const out = { up: 0, down: 0, same: 0, l: [] }, nr = {};
+    for (const s of c.serie) {
+      if (!s.ok || s.r || s.p == null) continue;
+      const st = s.st || '', k = nr[st] = (nr[st] || 0) + 1, prev = pr.serie.filter(x => (x.st || '') === st && x.p != null)[k - 1];
+      if (!prev) continue;
+      const a = silaS(s), b = silaS(prev), z = b ? a / b - 1 : 0, v = z > 0.005 ? 1 : z < -0.005 ? -1 : 0;
+      if (v > 0) out.up++; else if (v < 0) out.down++; else out.same++;
+      const dk = (s.kg || 0) - (prev.kg || 0), dp = s.p - prev.p, dr = (s.rir != null && s.rir !== '' && prev.rir != null && prev.rir !== '') ? s.rir - prev.rir : 0;
+      const co = [dk ? (dk > 0 ? '+' : '−') + fmtN(Math.abs(dk)) + ' kg' : '', dp ? (dp > 0 ? '+' : '−') + Math.abs(dp) + ' powt.' : '', dr ? 'RIR ' + (dr > 0 ? '+' : '−') + Math.abs(dr) : ''].filter(Boolean).join(', ');
+      out.l.push({ nazwa: (st ? st + ' ' : '') + k, v, co: co || 'bez zmian' });
+    }
+    out.net = out.up - out.down; out.n = out.l.length;
+    return out.n ? out : null;
+  }
+  const fmtNet = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n);
+  function netTreningu(w) {
+    const o = { up: 0, down: 0, same: 0, n: 0 };
+    for (const c of w.cw) { const x = netProg(c, w.start); if (x) { o.up += x.up; o.down += x.down; o.same += x.same; o.n += x.n; } }
+    o.net = o.up - o.down; return o.n ? o : null;
+  }
   function wierszSerii(c, s, j, ph) {
     const nr = s.r ? 'R' : c.serie.slice(0, j + 1).filter(x => !x.r && x.st === s.st).length, str = s.st ? (s.st === 'L' ? ', lewa strona' : ', prawa strona') : '';
     return '<div class="set ' + (s.ok ? 'done ' : '') + (s.r ? 'warm' : '') + '" data-k="' + c.k + '" data-j="' + j + '"><button type="button" class="sn' + (s.r ? ' rz' : '') + '" data-a="setR" aria-pressed="' + !!s.r + '" aria-label="' + (s.r ? 'Seria rozgrzewkowa' + str + ' – dotknij, żeby zmienić na roboczą' : 'Seria robocza ' + nr + str + ' – dotknij, żeby oznaczyć jako rozgrzewkową') + '">' + nr + (s.st ? '<small>' + s.st + '</small>' : '') + '</button>' +
@@ -697,10 +768,11 @@
   }
   function kartaCw(w, c, i) {
     const e = cw(c.ex) || { n: nazwaC(c), m: {}, sp: '' };
-    const rb = robocze(c), d = ileS(rb.filter(s => s.ok)), n = ileS(rb), rz = ileS(c.serie.filter(s => s.r)), open = UI.otwarte.has(c.k);
+    const rb = robocze(c), d = ileS(rb.filter(s => s.ok)), n = ileS(rb), rz = ileS(c.serie.filter(s => s.r)), open = UI.otwarte.has(c.k), np = netProg(c, w.start);
     let h = '<article class="excard ' + (d === n && n ? 'done ' : '') + (open ? 'open' : '') + '" id="c-' + c.k + '" data-sid="' + c.k + '">' +
       '<header data-a="toggle" data-chwyt data-k="' + c.k + '" role="button" aria-expanded="' + open + '"><div class="nr">' + (i + 1) + '</div><div><h3>' + esc(e.n) + '</h3><div class="sub">' +
       glowne(e, 3).map(m => '<span class="tag r1">' + esc(kr(m.id)) + '</span>').join('') + (c.j ? '<span class="tag">L / P</span>' : '') +
+      (np ? '<span class="tag net ' + (np.net > 0 ? 'up' : np.net < 0 ? 'down' : '') + '" title="Net progression względem poprzedniego razu">Net ' + fmtNet(np.net) + '</span>' : '') +
       '</div></div><div class="cnt">' + fmtN(d) + '/' + fmtN(n) + (rz ? '<small>+' + fmtN(rz) + ' R</small>' : '') + '</div></header>';
     if (open) {
       const pr = ostatnio(c.ex, w.start), ty = typowa(c.ex), A = strony(c)[0];
@@ -713,7 +785,9 @@
       if (ty) h += '<p class="last">Typowo <b>' + fmtN(ty.kg) + ' kg × ' + ty.p + '</b>' + (rz ? ' · rozgrzewka ≈ <b>' + fmtN(Math.round(ty.kg * (S.profil.ustawienia.rozgProc || 80) / 50) / 2) + ' kg</b>' : '') + '</p>';
       h += '<div class="sets"><div class="set head" aria-hidden="true"><span>#</span><span>kg</span><span></span><span>powt.</span><span>RIR</span><span></span><span></span></div>';
       c.serie.forEach((s, j) => { h += wierszSerii(c, s, j, podpowiedz(c, j, pr)); });
-      h += '</div><div class="row"><button type="button" class="btn sm" data-a="plusSeria" data-k="' + c.k + '">+ Seria</button><button type="button" class="btn sm" data-a="plusR" data-k="' + c.k + '">+ Rozgrzewkowa</button>' +
+      h += '</div>';
+      if (np) h += '<p class="last net-l">Net progression <b>' + fmtNet(np.net) + '</b> vs ' + fmtD(pr.w.start) + ': ' + np.l.map(x => '<span class="' + (x.v > 0 ? 'up' : x.v < 0 ? 'down' : '') + '">S' + x.nazwa + ' ' + (x.v > 0 ? '▲' : x.v < 0 ? '▼' : '=') + ' ' + x.co + '</span>').join(' · ') + '</p>';
+      h += '<div class="row"><button type="button" class="btn sm" data-a="plusSeria" data-k="' + c.k + '">+ Seria</button><button type="button" class="btn sm" data-a="plusR" data-k="' + c.k + '">+ Rozgrzewkowa</button>' +
         '<button type="button" class="btn sm" data-a="zamien" data-k="' + c.k + '">Zamień ćwiczenie</button>' +
         '<button type="button" class="btn sm" data-a="exInfo" data-id="' + esc(c.ex) + '" data-k="' + c.k + '">Szczegóły</button></div></div>';
     }
@@ -859,7 +933,7 @@
       '<div class="row"><button type="button" class="btn sm" data-a="planyOkno">Zmień plan</button>' + (AI.ok !== false ? '<button type="button" class="btn sm" data-a="aiOkno">Trener AI</button>' : '') + '</div></section>';
     h += tydzienPasek('dzienTyg') + '<p class="small muted">Dotknij dnia tygodnia, żeby zmienić, co wtedy trenujesz.</p>';
     h += '<div class="card"><div class="stack"><b class="small">Poziom zaawansowania</b><div class="seg">' + seg('poziom', [['pocz', 'Początkujący'], ['sred', 'Średni'], ['zaaw', 'Zaawansowany']], S.profil.ustawienia.poziom || 'sred') + '</div><p class="small muted">' + esc(POZ().o) + '</p></div>' +
-      '<div class="stack"><b class="small">Serie rozgrzewkowe na ćwiczenie (domyślnie)</b><div class="seg">' + seg('planRozg', [[0, '0'], [1, '1'], [2, '2']], pl.rozg || 0) + '</div><p class="small muted">W planie nie liczą się do objętości (nie znam ich ciężaru); w treningu liczą się według szacowanego RIR. Każde ćwiczenie możesz ustawić osobno.</p></div>' +
+      '<div class="stack"><b class="small">Serie rozgrzewkowe na ćwiczenie (domyślnie)</b><div class="seg">' + seg('planRozg', [[0, '0'], [1, '1'], [2, '2']], pl.rozg || 0) + '</div><p class="small muted">Do objętości liczą się według szacowanego RIR: w treningu z ciężaru i powtórzeń, w planie – tak jak robiłeś rozgrzewkę w ostatnich treningach tego ćwiczenia. Każde ćwiczenie możesz ustawić osobno.</p></div>' +
       '<div class="stack"><b class="small">Docelowy RIR w seriach roboczych (domyślnie)</b><div class="seg">' + seg('planRir', [[0, '0'], [1, '1'], [2, '2'], [3, '3']], pl.rir != null ? pl.rir : 2) + '</div><p class="small muted">Do liczenia objętości planu z mnożnikiem RIR. W treningu liczy się RIR, który wpiszesz przy serii.</p></div></div>';
     h += prioKarta(pln);
     for (const d of dniPos(pl)) {
@@ -941,7 +1015,7 @@
       (m.o ? '<p class="small">' + esc(m.o) + '</p>' : '') +
       '<div class="kv">' + stat(fmtN(D.plan.m[id] || 0), 'serii efekt. / tydz. (plan)') + stat(((D.plan.f && D.plan.f.m[id]) || 0) + '×', 'na tydzień w planie') + stat(fmtN(D.tydzien.m[id] || 0), 'w tym tygodniu') + stat(fmtN(D.d7.m[id] || 0), 'ostatnie 7 dni') + (regenOn() ? stat(regenOpis(D.regen.m[id]), 'regeneracja') : '') + '</div>' + (ntM(id) && (D.plan.m[id] || 0) < strefy()[1][0] ? '<p class="small"><b>Nie wymaga osobnego treningu:</b> ' + esc(window.MIESNIE_INFO[id].nt) + '</p>' : strefaHtml(D.plan.m[id] || 0) + czestHtml((D.plan.f && D.plan.f.m[id]) || 0, D.plan.m[id] || 0)) + infoMiesniaHtml(id) + badaniaHtml(id) +
       '<div class="stack"><h3>W Twoim planie</h3>' + (wPlanie.length ? '<div class="list">' + wPlanie.map(x => { const e = cw(x.ex), k = kredyt(e, id, x.w), z = kredytZ(e, id), nr = rozgSlot(x.s), r = rirSlot(x.s);
-          return '<div class="li"><span class="nm">' + esc(nazwa(x.ex)) + '<small>' + (x.d.dzien != null ? DNI[x.d.dzien] + ' · ' : '') + esc(x.d.nazwa) + ' · ' + x.s.serie + ' ser.' + (nr ? ' + ' + nr + ' R' : '') + ' · RIR ' + r + ' · ' + rola(x.w) + ' ×' + (k === 0.25 ? '¼' : k === 0.5 ? '½' : fmtN(k)) + (z ? ' (' + z.z + ')' : '') + '</small></span><b class="num">' + fmtN(k * efSlotu(x.s, +x.s.serie || 0)) + '</b></div>'; }).join('') + '</div><p class="small muted">Seria × wkład (główny 1, pomocniczy ½, stabilizujący ¼, wyjątki z badań) × mnożnik RIR; seria R wg ustawienia rozgrzewki. Powyżej ok. 6 serii mięśnia w jednej sesji każda kolejna liczy się słabiej.</p>'
+          return '<div class="li"><span class="nm">' + esc(nazwa(x.ex)) + '<small>' + (x.d.dzien != null ? DNI[x.d.dzien] + ' · ' : '') + esc(x.d.nazwa) + ' · ' + x.s.serie + ' ser.' + (nr ? ' + ' + nr + ' R' : '') + ' · RIR ' + r + ' · ' + rola(x.w) + ' ×' + (k === 0.25 ? '¼' : k === 0.5 ? '½' : fmtN(k)) + (z ? ' (' + z.z + ')' : '') + '</small></span><b class="num">' + fmtN(k * efSlotu(x.s, +x.s.serie || 0, x.ex)) + '</b></div>'; }).join('') + '</div><p class="small muted">Seria × wkład (główny 1, pomocniczy ½, stabilizujący ¼, wyjątki z badań) × mnożnik RIR; seria R wg ustawienia rozgrzewki. Powyżej ok. 6 serii mięśnia w jednej sesji każda kolejna liczy się słabiej.</p>'
         : '<p class="small muted">Żadne ćwiczenie z planu nie trenuje tego mięśnia.</p>') + '</div>' +
       '<div class="stack"><div class="sect-title"><h3>Ćwiczenia na ten mięsień</h3><button type="button" class="linkbtn" data-a="cwDlaMiesnia" data-v="' + id + '">Wszystkie</button></div>' +
       (top.length ? '<div class="list">' + top.map(e => pozycjaCw(e, 'exInfo', rola(e.m[id]))).join('') + '</div>' : '<p class="small muted">Brak ćwiczeń, w których to mięsień główny lub pomocniczy.</p>') + '</div></section>';
@@ -1027,8 +1101,8 @@
 
   // ==== WIDOK: HISTORIA ====================================================
   function wierszTreningu(w) {
-    const d = new Date(w.start), serie = w.cw.reduce((a, c) => a + ileS(c.serie.filter(s => s.ok && !s.r)), 0), fo = forma(w);
-    const bits = [DNI[d.getDay()], (w.czasMin ? w.czasMin + ' min' : null), ser(serie), (w.srpe ? 'intensywność ' + w.srpe + '/10' : null), (w.przed ? 'zmęczenie ' + w.przed + '/10' : null), (fo ? 'forma ' + fmtPr(fo.k) : null)].filter(Boolean);
+    const d = new Date(w.start), serie = w.cw.reduce((a, c) => a + ileS(c.serie.filter(s => s.ok && !s.r)), 0), fo = forma(w), nt = netTreningu(w);
+    const bits = [DNI[d.getDay()], (w.czasMin ? w.czasMin + ' min' : null), ser(serie), (w.srpe ? 'intensywność ' + w.srpe + '/10' : null), (w.przed ? 'zmęczenie ' + w.przed + '/10' : null), (fo ? 'forma ' + fmtPr(fo.k) : null), (nt ? 'net ' + fmtNet(nt.net) : null)].filter(Boolean);
     return '<div class="wkline"><button type="button" class="wkrow" data-a="pokazTrening" data-id="' + esc(w.id) + '"><span class="dt"><b>' + d.getDate() + '</b><span>' + MIES[d.getMonth()] + '</span></span><span class="nm">' + esc(w.nazwa) + '<small>' + esc(bits.join(' · ')) + '</small></span><span class="muted" aria-hidden="true">›</span></button>' +
       '<button type="button" class="btn sm ghost" data-a="edTrening" data-id="' + esc(w.id) + '" aria-label="Edytuj trening ' + esc(w.nazwa) + ', ' + fmtD(w.start) + '">Edytuj</button></div>';
   }
@@ -1183,7 +1257,7 @@
       '<div class="stack"><b class="small">Domyślna przerwa między seriami</b><div class="seg">' + seg('ustPrzerwa', [[60, '1:00'], [90, '1:30'], [120, '2:00'], [150, '2:30'], [180, '3:00'], [240, '4:00']], u.przerwa) + '</div></div>' +
       '<div class="stack"><b class="small">Przerwa po serii rozgrzewkowej</b><div class="seg">' + seg('ustPrzerwaR', [[30, '0:30'], [45, '0:45'], [60, '1:00'], [90, '1:30'], [120, '2:00']], u.przerwaR || 60) + '</div></div>' +
       '<div class="stack"><b class="small">Przerwa między stronami (ćwiczenia jednostronne)</b><div class="seg">' + seg('ustPrzerwaJ', [[10, '10 s'], [15, '15 s'], [20, '20 s'], [30, '30 s'], [45, '45 s']], u.przerwaJ || 15) + '</div></div>' +
-      '<div class="stack"><b class="small">Rozgrzewka: % ciężaru roboczego</b><div class="seg">' + seg('ustRozgProc', [[50, '50%'], [60, '60%'], [70, '70%'], [80, '80%'], [90, '90%']], u.rozgProc || 80) + '</div><p class="small muted">Podpowiada ciężar serii R. Do objętości seria R liczy się według szacowanego RIR – lekka rozgrzewka daleko od upadku = 0.</p><label class="check"><input type="checkbox" data-a="ustRozgC"' + (u.rozgCiezka ? ' checked' : '') + '> Ciężka rozgrzewka (blisko upadku) – licz ją jak serię roboczą (o 1 RIR lżej)</label></div>' +
+      '<div class="stack"><b class="small">Rozgrzewka: % ciężaru roboczego</b><div class="seg">' + seg('ustRozgProc', [[50, '50%'], [60, '60%'], [70, '70%'], [80, '80%'], [90, '90%']], u.rozgProc || 80) + '</div><p class="small muted">Podpowiada ciężar serii R. Do objętości seria R liczy się według wpisanego albo szacowanego RIR (z ciężaru i powtórzeń względem serii roboczej) – np. 80% × 9 przy roboczej × 6 to prawie pełna seria, lekka rozgrzewka daleko od upadku = 0. W planie liczę rozgrzewkę tak, jak robiłeś ją w ostatnich treningach danego ćwiczenia.</p><label class="check"><input type="checkbox" data-a="ustRozgC"' + (u.rozgCiezka ? ' checked' : '') + '> Ciężka rozgrzewka (blisko upadku) – bez wpisanych powtórzeń i historii licz ją jak serię roboczą (o 1 RIR lżej)</label></div>' +
       '<div class="stack"><label class="check"><input type="checkbox" data-a="ustMn"' + (u.mnozniki !== false ? ' checked' : '') + '> Mnożniki objętości: bliskość upadku (RIR) i rozłożenie na dni</label>' +
       (u.mnozniki !== false ? '<div class="row"><label class="fld grow">Mnożnik RIR 0<input class="inp" data-mn="0" inputmode="decimal" value="' + fmtIn(mnRir(0)) + '"></label><label class="fld grow">Mnożnik RIR 1<input class="inp" data-mn="1" inputmode="decimal" value="' + fmtIn(mnRir(1)) + '"></label></div>' : '') +
       '<p class="small muted">' + esc(BAD.mnOpis || '') + '</p><details><summary class="small">Źródła</summary><ul class="src">' + (BAD.mnZr || []).map(zrHtml).join('') + '</ul></details></div>' +
@@ -1249,6 +1323,7 @@
     const ton = w.cw.reduce((a, c) => a + c.serie.filter(s => s.ok && !s.r).reduce((b, s) => b + (s.kg || 0) * (s.p || 0), 0), 0);
     sheet('<div class="sh-head"><div><span class="kicker">' + esc(w.nazwa) + '</span><h2>' + (ed ? 'Czas, oceny i notatka' : 'Zakończ trening') + '</h2></div><button type="button" class="x-close" data-a="zamknij" aria-label="Wróć">×</button></div>' +
       '<div class="stats">' + stat(fmtMin(min), 'czas') + stat(fmtN(ok) + '/' + fmtN(wsz), 'serie') + stat(Math.round(ton).toLocaleString('pl-PL') + ' kg', 'objętość') + '</div>' +
+      (() => { const nt = netTreningu(w); return nt ? '<p class="small"><b>Net progression ' + fmtNet(nt.net) + '</b> – względem poprzedniego razu: ▲ ' + nt.up + ' ' + odm(nt.up, 'seria lepsza', 'serie lepsze', 'serii lepszych') + ', = ' + nt.same + ', ▼ ' + nt.down + ' ' + odm(nt.down, 'seria słabsza', 'serie słabsze', 'serii słabszych') + '.</p>' : ''; })() +
       (ok < wsz ? '<p class="small muted">Niezaznaczone serie (' + fmtN(wsz - ok) + ') nie zostaną zapisane.</p>' : '') +
       '<label class="fld">Czas trwania (min)<input class="inp" id="fin-czas" data-fin="czas" type="number" inputmode="numeric" min="1" max="600" value="' + min + '"></label>' +
       '<div class="stack"><b>Intensywność treningu (sRPE)</b>' + skala('srpe', FIN.srpe, OPIS_SRPE) + '</div>' +
@@ -1286,7 +1361,15 @@
     if (Math.abs(dz) >= 2) h += '<p class="last">Zmęczenie dziś ' + w.przed + '/10, ostatnio ' + pr.w.przed + '/10 – ' + (dz > 0 ? 'spodziewaj się ok. ' + fmtN(dz * wspK().k * 100) + '% mniej siły; ten sam wynik to też postęp formy.' : 'jesteś świeższy, dobry dzień na progres.') + '</p>';
     if (ty) h += '<p class="last">Typowa seria (ost. ' + ty.n + ' ' + odm(ty.n, 'trening', 'treningi', 'treningów') + '): <b>' + fmtN(ty.kg) + ' kg × ' + ty.p + '</b> · rozgrzewka ok. <b>' + fmtN(Math.round(ty.kg * proc / 50) / 2) + ' kg</b> (' + proc + '% ciężaru roboczego)</p>';
     if (c.j) h += '<p class="last">Jednostronne: każda seria ma wiersz ' + A[0] + ' i ' + A[1] + ' (para = 1 seria do objętości), zaczynasz stroną ' + (A[0] === 'L' ? 'lewą' : 'prawą') + ' – zmienisz to w karcie. Po pierwszej stronie krótka przerwa (' + (u.przerwaJ || 15) + ' s). <button type="button" class="linkbtn" data-a="przerwaKrotka">Przerwa ' + (u.przerwaJ || 15) + ' s</button></p>';
-    if (rz) h += '<p class="last">Serie <b>R</b> to rozgrzewka – do objętości liczą się według szacowanego RIR (lekka, daleko od upadku = 0). Dotknij numeru serii, żeby zmienić typ.</p>';
+    if (rz) {
+      // v1.10 – ile liczy się każda zrobiona seria R: % ciężaru roboczego, szac. RIR, mnożnik (odniesienie: dzisiejsze serie robocze, a przed nimi – ostatni raz)
+      const ref = refRob(c.serie) || (pr ? refRob(pr.serie) : null);
+      const zr = c.serie.filter(s => s.r && s.ok && s.kg && s.p != null).map(s => {
+        const x = rirRozg(s, ref), pokaz = x && (!x.wpis || x.r !== +s.rir);
+        return '<b>' + fmtSet(s) + '</b>' + (ref ? ' = ' + Math.round(s.kg / ref.kg * 100) + '% roboczego' : '') + (pokaz ? ', szac. RIR ≈ ' + fmtN(Math.round(x.r * 10) / 10) : '') + ' → ' + serMn(mnRozgS(s, ref));
+      });
+      h += '<p class="last">Serie <b>R</b> to rozgrzewka. Do objętości liczą się według RIR (wpisanego albo szacowanego z ciężaru i powtórzeń względem serii roboczej): ciężka, blisko upadku – prawie jak seria robocza, lekka (np. 50% daleko od upadku) – 0. Dotknij numeru serii, żeby zmienić typ.' + (zr.length ? '<br>' + zr.join('<br>') : '') + '</p>';
+    }
     return h + '<div class="row"><span class="grow"></span><button type="button" class="btn sm ghost danger" data-a="usunCw" data-k="' + c.k + '">Usuń z treningu</button></div></div>';
   }
   function arkuszCw(id, ck) {
@@ -1314,13 +1397,33 @@
     const d = 'M' + pts.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('L'), last = pts[pts.length - 1];
     return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Szacowany 1RM: od ' + fmtN(vals[0]) + ' do ' + fmtN(vals[vals.length - 1]) + ' kg"><path class="a" d="' + d + 'L' + last[0].toFixed(1) + ' ' + H + 'L' + p + ' ' + H + 'Z"/><path class="l" d="' + d + '"/><circle cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="3.5"/></svg>';
   }
+  // v1.10 – ćwiczenie jednostronne (L i P) ustawiane już w planie; zapis przy ćwiczeniu, jak przełącznik w treningu (ustawCw j / pp)
+  function jednoPlan(id, dop) {
+    const e = cw(id) || {}, v = e.j ? (e.pp === 'P' ? 'P' : 'L') : '0';
+    return '<div class="stack"><b class="small">Strony' + esc(dop) + ' <small class="muted">– jednostronnie: seria = lewa + prawa</small></b><div class="seg">' +
+      [['0', 'Obie naraz'], ['L', 'Najpierw L'], ['P', 'Najpierw P']].map(([k, n]) => '<button type="button" data-a="slotJedno" data-id="' + esc(id) + '" data-v="' + k + '" aria-pressed="' + (v === k) + '"' + (v === k ? ' class="on"' : '') + '>' + n + '</button>').join('') + '</div></div>';
+  }
+  // v1.10 – jak ciężka jest rozgrzewka tego ćwiczenia w planie: % ciężaru roboczego × powtórzenia (Auto = z Twoich treningów)
+  const serMn = x => { const r = Math.round(x * 100) / 100; return '<b>' + fmtN(r) + '</b> ' + (r === 1 ? 'seria' : 'serii'); };
+  function rozgPlanUI(s) {
+    const ex = wybor(s), r = rirSlot(s), ru = rozgUst(s, ex, r);
+    let wyn;
+    if (!mnOn()) wyn = 'Mnożniki objętości są wyłączone – rozgrzewka się nie liczy.';
+    else if (ru) wyn = 'Seria robocza ≈ ' + ru.pw + ' powt. + RIR ' + fmtRir(r) + ' → rozgrzewka ' + ru.proc + '% × ' + ru.p + ' to RIR ≈ ' + fmtN(Math.round(ru.rir * 10) / 10) + ', liczy się jak ' + serMn(ru.mn) + '.';
+    else { const h = mnRozgHist(ex); wyn = h != null ? 'Z Twoich ostatnich treningów: każda seria R liczy się jak ' + serMn(h) + '.' : 'Brak historii – liczę jak ' + serMn(mnRozgPlan(r, null)) + ' (ustawienia rozgrzewki).'; }
+    return '<div class="stack"><b class="small">Ciężar rozgrzewki <small class="muted">– % ciężaru roboczego</small></b><div class="seg">' + seg('slotRozgP', [[0, 'Auto'], [50, '50%'], [60, '60%'], [70, '70%'], [80, '80%'], [90, '90%']], s.rozgP || 0) + '</div>' +
+      (ru ? '<div class="row between"><b class="small">Powtórzenia w rozgrzewce</b><div class="stepper"><button type="button" data-a="slotRozgPow" data-v="-1" aria-label="Mniej powtórzeń">−</button><b>' + ru.p + '</b><button type="button" data-a="slotRozgPow" data-v="1" aria-label="Więcej powtórzeń">+</button></div></div>' : '') +
+      '<p class="small muted">' + wyn + '</p></div>';
+  }
   function arkuszSlot(dId, sId) {
     const d = znajdzDzien(dId), s = d && d.sloty.find(x => x.id === sId); if (!s) { zamknij(); return; }
     const i = d.sloty.indexOf(s);
     UI.slot = { dId, sId };
     sheet('<div class="sh-head"><div><span class="kicker">' + esc(d.nazwa) + ' · pozycja ' + (i + 1) + ' z ' + d.sloty.length + '</span><h2>' + esc(nazwa(s.ex)) + '</h2></div><button type="button" class="x-close" data-a="zamknij" aria-label="Zamknij">×</button></div>' +
       '<div class="row between"><b>Liczba serii</b><div class="stepper"><button type="button" data-a="slotSerie" data-v="-1" aria-label="Mniej serii">−</button><b>' + s.serie + '</b><button type="button" data-a="slotSerie" data-v="1" aria-label="Więcej serii">+</button></div></div>' +
+      jednoPlan(s.ex, s.alt && s.alt.length ? ' (wariant A)' : '') + (s.alt && s.alt.length ? jednoPlan(s.alt[0], ' (wariant B)') : '') +
       '<div class="row between"><b>Serie rozgrzewkowe <small class="muted">– w treningu liczą się wg szac. RIR</small></b><div class="stepper"><button type="button" data-a="slotRozg" data-v="-1" aria-label="Mniej serii rozgrzewkowych">−</button><b>' + rozgSlot(s) + '</b><button type="button" data-a="slotRozg" data-v="1" aria-label="Więcej serii rozgrzewkowych">+</button></div></div>' +
+      (rozgSlot(s) ? rozgPlanUI(s) : '') +
       '<div class="row between"><b>Docelowy RIR <small class="muted">– do objętości planu</small></b><div class="stepper"><button type="button" data-a="slotRir" data-v="-1" aria-label="Bliżej upadku">−</button><b>' + fmtRir(rirSlot(s)) + '</b><button type="button" data-a="slotRir" data-v="1" aria-label="Dalej od upadku">+</button></div></div>' +
       '<label class="fld">Notatka (np. −1 RIR, segmenty D1–D7)<input class="inp" data-sl="nota" value="' + esc(s.nota || '') + '" placeholder="np. −1 RIR" autocomplete="off"></label>' +
       '<div class="stack"><b>Ćwiczenie' + (s.alt && s.alt.length ? ' – wariant A' : '') + '</b><div class="row"><span class="grow">' + esc(nazwa(s.ex)) + '</span><button type="button" class="btn sm" data-a="slotZmien" data-v="ex">Zmień</button><button type="button" class="btn sm" data-a="exInfo" data-id="' + esc(s.ex) + '">Szczegóły</button></div></div>' +
@@ -1447,7 +1550,7 @@
     if (!AI.txt.trim()) { toast('Wpisz pytanie'); const el = $('#ai-txt'); if (el) el.focus(); return; }
     if (!aiGotowe()) return;
     AI.busy = true; AI.plan = null; AI.wynik = { typ: 'czeka', txt: 'Myślę…' }; aiOdswiez();
-    const prompt = 'Jesteś trenerem siłowym w aplikacji „Trening siłowy”. Odpowiadaj po polsku, konkretnie, max ok. 150 słów. Jeśli proponujesz ćwiczenia, wybieraj z katalogu. Nie wymyślaj badań.\n\nPytanie: ' + AI.txt.trim() + '\n\n' + aiKontekst(false);
+    const prompt = 'Jesteś trenerem siłowym w aplikacji „Progress”. Odpowiadaj po polsku, konkretnie, max ok. 150 słów. Jeśli proponujesz ćwiczenia, wybieraj z katalogu. Nie wymyślaj badań.\n\nPytanie: ' + AI.txt.trim() + '\n\n' + aiKontekst(false);
     try {
       const r = await AI.s(prompt, { cache: false, modelTier: 'default', onText: o => { AI.wynik = { typ: 'tekst', txt: o.text }; const el = $('#ai-out'); if (el) el.innerHTML = aiWynikHtml(); } });
       AI.wynik = { typ: 'tekst', txt: String(r.text || '') + (r.truncated ? ' …' : '') };
@@ -1604,6 +1707,9 @@
       edytujPlan(p => { const d = p.dni.find(x => x.id === dId), i = d.sloty.findIndex(x => x.id === sId), j = i + (+el.dataset.v); if (j < 0 || j >= d.sloty.length) return; const t = d.sloty[i]; d.sloty[i] = d.sloty[j]; d.sloty[j] = t; });
       render(); arkuszSlot(dId, sId);
     },
+    slotRozgP: el => { const { dId, sId } = UI.slot, v = +el.dataset.v; edytujPlan(p => { const s = p.dni.find(d => d.id === dId).sloty.find(x => x.id === sId); if (v) s.rozgP = v; else { delete s.rozgP; delete s.rozgPow; } }); render(); arkuszSlot(dId, sId); },
+    slotRozgPow: el => { const { dId, sId } = UI.slot; edytujPlan(p => { const s = p.dni.find(d => d.id === dId).sloty.find(x => x.id === sId); s.rozgPow = Math.max(1, Math.min(30, (s.rozgPow || powtRob(wybor(s))) + (+el.dataset.v))); }); render(); arkuszSlot(dId, sId); },
+    slotJedno: el => { const { dId, sId } = UI.slot, id = el.dataset.id, v = el.dataset.v; ustawCw(id, 'j', v === '0' ? 0 : 1); if (v !== '0') ustawCw(id, 'pp', v); render(); arkuszSlot(dId, sId); },
     slotUsun: () => { const { dId, sId } = UI.slot; edytujPlan(p => { const d = p.dni.find(x => x.id === dId); d.sloty = d.sloty.filter(x => x.id !== sId); }); zamknij(); render(); toast('Usunięto z planu'); },
     slotZmien: el => {
       const { dId, sId } = UI.slot, pole = el.dataset.v, d = znajdzDzien(dId), s = d.sloty.find(x => x.id === sId);
@@ -1882,6 +1988,13 @@
   window.addEventListener('resize', ustawWys); ustawWys();
   wczytajLokalnie();
   route();
+  // v1.10 – ekran ładowania: znika po pierwszym widoku; w zainstalowanej aplikacji (telefon) zostaje min. 0,7 s, żeby start był płynny
+  (() => {
+    const sp = document.getElementById('splash'); if (!sp) return;
+    const inst = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    const t0 = performance.now(), zostalo = inst ? Math.max(0, 700 - t0) : 0;
+    setTimeout(() => { sp.classList.add('gone'); setTimeout(() => sp.remove(), 450); }, zostalo);
+  })();
   if (zgoda() === '1') gaStart();
   banerZgody();
   wznowPrzerwe(); ekranWlacz();

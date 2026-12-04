@@ -444,3 +444,27 @@ h4.mies small { font-size: 12px; opacity: .8; margin-left: 4px; }
 .doc h2 { font-size: 19px; margin-top: 14px; }
 .doc ul, .doc ol { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
 .doc .wroc { font-weight: 600; text-decoration: none; }
+
+/* v1.10 – Net progression: znacznik w nagłówku karty i lista serii vs poprzedni raz */
+.tag.net { font-variant-numeric: tabular-nums; }
+.tag.net.up { background: var(--good-soft); color: var(--good); border-color: transparent; }
+.tag.net.down { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); border-color: transparent; }
+.net-l .up { color: var(--good); font-weight: 600; }
+.net-l .down { color: var(--bad); font-weight: 600; }
+
+/* v1.10 – ekran ładowania (start aplikacji na telefonie) */
+.splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg);
+  transition: opacity .35s ease, visibility .35s; padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom); }
+.splash.gone { opacity: 0; visibility: hidden; pointer-events: none; }
+.splash-in { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.splash-mark { width: 76px; height: 76px; border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); display: grid; place-items: center; animation: spl-in .5s ease both; }
+.splash-mark .brand-mark { width: 44px; height: 44px; border-radius: 10px; background:
+  linear-gradient(90deg, transparent 0 18%, var(--accent) 18% 30%, transparent 30% 70%, var(--accent) 70% 82%, transparent 82%),
+  linear-gradient(var(--accent), var(--accent)) center / 60% 5px no-repeat; }
+.splash-name { font: 700 40px/1 var(--font-d); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); animation: spl-in .5s .08s ease both; }
+.splash-tag { font-size: 14px; color: var(--muted); animation: spl-in .5s .16s ease both; }
+.splash-bar { width: 140px; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 10px; }
+.splash-bar i { display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--accent); animation: spl-bar 1.1s ease-in-out infinite; }
+@keyframes spl-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes spl-bar { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+@media (prefers-reduced-motion: reduce) { .splash-mark, .splash-name, .splash-tag, .splash-bar i { animation: none; } }
