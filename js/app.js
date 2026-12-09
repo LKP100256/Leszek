@@ -752,7 +752,7 @@
       if (v > 0) out.up++; else if (v < 0) out.down++; else out.same++;
       const dk = (s.kg || 0) - (prev.kg || 0), dp = s.p - prev.p, dr = (s.rir != null && s.rir !== '' && prev.rir != null && prev.rir !== '') ? s.rir - prev.rir : 0;
       const co = [dk ? (dk > 0 ? '+' : '−') + fmtN(Math.abs(dk)) + ' kg' : '', dp ? (dp > 0 ? '+' : '−') + Math.abs(dp) + ' powt.' : '', dr ? 'RIR ' + (dr > 0 ? '+' : '−') + Math.abs(dr) : ''].filter(Boolean).join(', ');
-      out.l.push({ nazwa: (st ? st + ' ' : '') + k, v, co: co || 'bez zmian' });
+      out.l.push({ nazwa: (st ? st + ' ' : '') + k, v, mocno: Math.abs(z) > 0.025, co: co || 'bez zmian' });
     }
     out.net = out.up - out.down; out.n = out.l.length;
     return out.n ? out : null;
@@ -762,6 +762,74 @@
     const o = { up: 0, down: 0, same: 0, n: 0 };
     for (const c of w.cw) { const x = netProg(c, w.start); if (x) { o.up += x.up; o.down += x.down; o.same += x.same; o.n += x.n; } }
     o.net = o.up - o.down; return o.n ? o : null;
+  }
+
+  // ==== OCENA PROGRESU (v1.11) =============================================
+  // Dzisiejszy szac. 1RM ćwiczenia (skorygowany o zmęczenie przed treningiem) vs średnia z maks. 3 poprzednich treningów
+  // z tym ćwiczeniem (do 6 tyg. wstecz; ostatni zawsze). Zmianę dzielę przez zmienność dzień do dnia (typical error, Hopkins 2000):
+  // z = ln(dziś ÷ średnia) ÷ (σ·√(1 + 1/m)). σ – Twoja zmienność z historii (różnice między kolejnymi treningami ≤ 3 tyg.),
+  // przy małej liczbie danych ściągnięta do założenia 3% (test-retest 1RM ok. 2–3% – Grgic 2020; RIR szacowany z błędem
+  // ok. 1 powt. – Halperin 2022). Stopnie: z ≥ 2 wyraźny progres, ≥ 1 progres, |z| < 1 stabilnie, ≤ −1 lekki spadek, ≤ −2 spadek;
+  // rekord = szac. 1RM o min. 1% wyższy niż kiedykolwiek wcześniej (gdy są już min. 3 wcześniejsze treningi z tym ćwiczeniem).
+  const PROG_ST = { 2: ['p2', 'wyraźny progres', '▲▲'], 1: ['p1', 'progres', '▲'], 0: ['p0', 'stabilnie', '●'], '-1': ['m1', 'lekki spadek', '▼'], '-2': ['m2', 'spadek', '▼▼'] };
+  function sigmaZm() {
+    const ost = {}; let sd = 0, ss = 0, n = 0;
+    for (const w of treningiLista().reverse()) {
+      for (const c of w.cw) {
+        const e = e1Cw(c); if (!e) continue;
+        const v = Math.log(e * fZm(w.przed)), p = ost[c.ex];
+        if (p && p.t !== w.start && w.start - p.t <= 21 * DZIEN) { const d = v - p.v; sd += d; ss += d * d; n++; }
+        ost[c.ex] = { t: w.start, v };
+      }
+    }
+    // wariancja różnicy dwóch treningów = 2σ²; średnia różnic (prawdziwy postęp) odjęta; prior 3% z wagą 10 par
+    const s2 = n > 1 ? (ss - sd * sd / n) / (n - 1) / 2 : 0, P = 10;
+    return { s: Math.max(0.015, Math.min(0.08, Math.sqrt(((n > 1 ? s2 * (n - 1) : 0) + 0.03 ** 2 * P) / ((n > 1 ? n - 1 : 0) + P)))), n };
+  }
+  let SZ = null; // liczone raz na odświeżenie widoku
+  const sigK = () => SZ || (SZ = sigmaZm());
+  function ocenaCw(c, w) {
+    const e = e1Cw(c); if (!e) return null;
+    const prev = []; let rek = 0, ile = 0;
+    for (const x of treningiLista()) {
+      if (x.start >= w.start) continue;
+      const cc = x.cw.find(y => y.ex === c.ex && e1Cw(y)); if (!cc) continue;
+      const ep = e1Cw(cc); rek = Math.max(rek, ep); ile++;
+      if (prev.length < 3 && (!prev.length || w.start - x.start <= 42 * DZIEN)) prev.push(ep * fZm(x.przed));
+    }
+    if (!prev.length) return null;
+    const m = prev.length, base = Math.exp(prev.reduce((a, v) => a + Math.log(v), 0) / m), cur = e * fZm(w.przed), s = sigK().s;
+    const z = Math.log(cur / base) / (s * Math.sqrt(1 + 1 / m));
+    return { e, m, pct: (cur / base - 1) * 100, z, st: z >= 2 ? 2 : z >= 1 ? 1 : z > -1 ? 0 : z > -2 ? -1 : -2, rek: ile >= 3 && e >= rek * 1.01 };
+  }
+  // cały trening: średnie z ćwiczeń (te same progi – dzień „w formie” podnosi wszystkie ćwiczenia naraz, więc nie dzielę przez √n)
+  function ocenaTreningu(w) {
+    const l = w.cw.map(c => ({ c, o: ocenaCw(c, w) })).filter(x => x.o); if (!l.length) return null;
+    const z = l.reduce((a, x) => a + x.o.z, 0) / l.length;
+    return { l, z, st: z >= 2 ? 2 : z >= 1 ? 1 : z > -1 ? 0 : z > -2 ? -1 : -2, rek: l.filter(x => x.o.rek).length };
+  }
+  const progKl = o => o.rek ? 'rek' : PROG_ST[o.st][0];
+  const progTag = o => '<span class="tag prog ' + progKl(o) + '" title="' + (o.rek ? 'Rekord – ' : '') + PROG_ST[o.st][1] + ' (szac. 1RM vs ' + (o.m > 1 ? 'średnia z ' + o.m + ' ostatnich treningów' : 'poprzedni trening') + ')">' + (o.rek ? '★' : PROG_ST[o.st][2]) + ' ' + fmtPr(o.pct) + '</span>';
+  function progLinia(o) {
+    const nz = PROG_ST[o.st][1];
+    return '<p class="last prog-l"><span class="pdot ' + progKl(o) + '"></span><b>' + (o.rek ? '★ Rekord · ' + nz : nz[0].toUpperCase() + nz.slice(1)) + ' ' + fmtPr(o.pct) + '</b> – szac. 1RM ' + fmtN(o.e) + ' kg vs ' + (o.m > 1 ? 'średnia z ' + o.m + ' ostatnich treningów' : 'poprzedni trening') +
+      ' (po korekcie o zmęczenie; zmienność dzień do dnia ok. ±' + fmtN(sigK().s * 100) + '%). <button type="button" class="linkbtn" data-a="progInfo">Jak liczę?</button></p>';
+  }
+  function progTreningHtml(w) {
+    const t = ocenaTreningu(w); if (!t) return '';
+    return '<div class="stack prog-tr" style="gap:6px"><p class="small"><span class="pdot ' + PROG_ST[t.st][0] + '"></span><b>Progres: ' + PROG_ST[t.st][1] + '</b>' + (t.rek ? ' · ★ ' + t.rek + ' ' + odm(t.rek, 'rekord', 'rekordy', 'rekordów') : '') +
+      ' – szac. 1RM względem ostatnich treningów, ' + cwn(t.l.length) + '. <button type="button" class="linkbtn" data-a="progInfo">Jak liczę?</button></p>' +
+      '<div class="chips wrap">' + t.l.map(x => '<span class="tag prog ' + progKl(x.o) + '">' + (x.o.rek ? '★ ' : '') + esc(nazwaC(x.c)) + ' ' + fmtPr(x.o.pct) + '</span>').join('') + '</div></div>';
+  }
+  const SKALA_PROG = () => '<div class="prog-skala">' + [['rek', '★ rekord', 'szac. 1RM o min. 1% wyższy niż kiedykolwiek wcześniej']].concat([2, 1, 0, -1, -2].map(k => [PROG_ST[k][0], PROG_ST[k][2] + ' ' + PROG_ST[k][1], { 2: 'zmiana ≥ 2× zmienność dzień do dnia', 1: '1–2× zmienność – prawdopodobny postęp', 0: 'w granicach zmienności – utrzymujesz siłę', '-1': '1–2× zmienność w dół – zwykle zmęczenie, sen, stres', '-2': '≥ 2× w dół – sprawdź regenerację, rozważ lżejszy tydzień' }[k]])).map(([k, n, o]) => '<div class="li"><span class="tag prog ' + k + '">' + n + '</span><span class="small muted">' + o + '</span></div>').join('') + '</div>';
+  function arkuszProg() {
+    const { s, n } = sigK();
+    sheet('<div class="sh-head"><div><span class="kicker">Trening</span><h2>Jak liczę progres</h2></div><button type="button" class="x-close" data-a="zamknij" aria-label="Zamknij">×</button></div>' +
+      '<p>Dla każdego ćwiczenia biorę najlepszą serię i liczę z niej szacowany 1RM (ciężar × powtórzenia + RIR). Porównuję go ze <b>średnią z 3 ostatnich treningów</b> z tym ćwiczeniem (z ostatnich 6 tygodni), a nie tylko z poprzednim razem – jeden słabszy dzień mniej zmienia wynik. Oba wyniki koryguję o zmęczenie przed treningiem, jak przy formie.</p>' +
+      '<p>Siła waha się z dnia na dzień nawet bez zmiany formy: 1RM o ok. 2–3%, a liczba powtórzeń i ocena RIR jeszcze bardziej. Dlatego zmianę oceniam względem tej zmienności, a nie samym kolorem plus/minus:</p>' + SKALA_PROG() +
+      '<p><b>Twoja zmienność dzień do dnia: ±' + fmtN(s * 100) + '%</b> (' + (n ? n + ' ' + odm(n, 'para', 'pary', 'par') + ' kolejnych treningów' : 'jeszcze bez danych') + '). Liczę ją z różnic między kolejnymi treningami z tym samym ćwiczeniem (do 3 tygodni odstępu); przy małej liczbie danych zakładam 3%.</p>' +
+      '<p class="small muted">Net progression (▲/▼ przy seriach) dalej porównuje każdą serię z tą samą serią z poprzedniego razu: mocniejszy kolor = zmiana siły serii powyżej 2,5%.</p>' +
+      '<ul class="src">' + zrHtml('hopkins00') + zrHtml('grgic20') + zrHtml('halperin22') + '</ul>');
   }
   function wierszSerii(c, s, j, ph) {
     const nr = s.r ? 'R' : c.serie.slice(0, j + 1).filter(x => !x.r && x.st === s.st).length, str = s.st ? (s.st === 'L' ? ', lewa strona' : ', prawa strona') : '';
@@ -776,11 +844,11 @@
   }
   function kartaCw(w, c, i) {
     const e = cw(c.ex) || { n: nazwaC(c), m: {}, sp: '' };
-    const rb = robocze(c), d = ileS(rb.filter(s => s.ok)), n = ileS(rb), rz = ileS(c.serie.filter(s => s.r)), open = UI.otwarte.has(c.k), np = netProg(c, w.start);
+    const rb = robocze(c), d = ileS(rb.filter(s => s.ok)), n = ileS(rb), rz = ileS(c.serie.filter(s => s.r)), open = UI.otwarte.has(c.k), np = netProg(c, w.start), og = ocenaCw(c, w);
     let h = '<article class="excard ' + (d === n && n ? 'done ' : '') + (open ? 'open' : '') + '" id="c-' + c.k + '" data-sid="' + c.k + '">' +
       '<header data-a="toggle" data-chwyt data-k="' + c.k + '" role="button" aria-expanded="' + open + '"><div class="nr">' + (i + 1) + '</div><div><h3>' + esc(e.n) + '</h3><div class="sub">' +
       glowne(e, 3).map(m => '<span class="tag r1">' + esc(kr(m.id)) + '</span>').join('') + (c.j ? '<span class="tag">L / P</span>' : '') +
-      (np ? '<span class="tag net ' + (np.net > 0 ? 'up' : np.net < 0 ? 'down' : '') + '" title="Net progression względem poprzedniego razu">Net ' + fmtNet(np.net) + '</span>' : '') +
+      (og ? progTag(og) : np ? '<span class="tag net" title="Net progression względem poprzedniego razu">Net ' + fmtNet(np.net) + '</span>' : '') +
       '</div></div><div class="cnt">' + fmtN(d) + '/' + fmtN(n) + (rz ? '<small>+' + fmtN(rz) + ' R</small>' : '') + '</div></header>';
     if (open) {
       const pr = ostatnio(c.ex, w.start), ty = typowa(c.ex), A = strony(c)[0];
@@ -794,7 +862,8 @@
       h += '<div class="sets"><div class="set head" aria-hidden="true"><span>#</span><span>kg</span><span></span><span>powt.</span><span>RIR</span><span></span><span></span></div>';
       c.serie.forEach((s, j) => { h += wierszSerii(c, s, j, podpowiedz(c, j, pr)); });
       h += '</div>';
-      if (np) h += '<p class="last net-l">Net progression <b>' + fmtNet(np.net) + '</b> vs ' + fmtD(pr.w.start) + ': ' + np.l.map(x => '<span class="' + (x.v > 0 ? 'up' : x.v < 0 ? 'down' : '') + '">S' + x.nazwa + ' ' + (x.v > 0 ? '▲' : x.v < 0 ? '▼' : '=') + ' ' + x.co + '</span>').join(' · ') + '</p>';
+      if (np) h += '<p class="last net-l">Net progression <b>' + fmtNet(np.net) + '</b> vs ' + fmtD(pr.w.start) + ': ' + np.l.map(x => '<span class="' + (x.v > 0 ? (x.mocno ? 'up2' : 'up') : x.v < 0 ? (x.mocno ? 'down2' : 'down') : 'same') + '">S' + x.nazwa + ' ' + (x.v > 0 ? '▲' : x.v < 0 ? '▼' : '=') + ' ' + x.co + '</span>').join(' · ') + '</p>';
+      if (og) h += progLinia(og);
       h += '<div class="row"><button type="button" class="btn sm" data-a="plusSeria" data-k="' + c.k + '">+ Seria</button><button type="button" class="btn sm" data-a="plusR" data-k="' + c.k + '">+ Rozgrzewkowa</button>' +
         '<button type="button" class="btn sm" data-a="zamien" data-k="' + c.k + '">Zamień ćwiczenie</button>' +
         '<button type="button" class="btn sm" data-a="exInfo" data-id="' + esc(c.ex) + '" data-k="' + c.k + '">Szczegóły</button></div></div>';
@@ -981,7 +1050,8 @@
     let sxy = 0, sxx = 0; for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; }
     const pct = sxx ? sxy / sxx * 7 / my * 100 : 0, [lo, hi] = POZ().prog;
     const oc = pct > hi ? 'szybciej niż typowo – super, pilnuj techniki' : pct >= lo ? 'w normie dla Twojego poziomu' : pct > 0 ? 'wolniej niż typowo – sprawdź sen, jedzenie i objętość albo zmień zakres powtórzeń' : 'brak postępu – zmień bodziec (ciężar, zakres, objętość) albo zrób lżejszy tydzień';
-    return '<p class="small"><b>Tempo:</b> ' + (pct >= 0 ? '+' : '') + fmtN(pct) + '% szac. 1RM na tydzień (ostatnie 8 tyg., skorygowane o zmęczenie przed treningiem). Orientacyjnie dla poziomu „' + POZ().n + '”: ' + String(lo).replace('.', ',') + '–' + String(hi).replace('.', ',') + '% – ' + oc + '.</p>';
+    const kl = pct > hi ? 'p2' : pct >= lo ? 'p1' : pct > 0 ? 'p0' : pct > -lo ? 'm1' : 'm2';
+    return '<p class="small"><span class="pdot ' + kl + '"></span><b>Tempo:</b> ' + (pct >= 0 ? '+' : '') + fmtN(pct) + '% szac. 1RM na tydzień (ostatnie 8 tyg., skorygowane o zmęczenie przed treningiem). Orientacyjnie dla poziomu „' + POZ().n + '”: ' + String(lo).replace('.', ',') + '–' + String(hi).replace('.', ',') + '% – ' + oc + '.</p>';
   }
 
   // ==== WIDOK: ANATOMIA ====================================================
@@ -1109,9 +1179,9 @@
 
   // ==== WIDOK: HISTORIA ====================================================
   function wierszTreningu(w) {
-    const d = new Date(w.start), serie = w.cw.reduce((a, c) => a + ileS(c.serie.filter(s => s.ok && !s.r)), 0), fo = forma(w), nt = netTreningu(w);
+    const d = new Date(w.start), serie = w.cw.reduce((a, c) => a + ileS(c.serie.filter(s => s.ok && !s.r)), 0), fo = forma(w), nt = netTreningu(w), ot = ocenaTreningu(w);
     const bits = [DNI[d.getDay()], (w.czasMin ? w.czasMin + ' min' : null), ser(serie), (w.srpe ? 'intensywność ' + w.srpe + '/10' : null), (w.przed ? 'zmęczenie ' + w.przed + '/10' : null), (fo ? 'forma ' + fmtPr(fo.k) : null), (nt ? 'net ' + fmtNet(nt.net) : null)].filter(Boolean);
-    return '<div class="wkline"><button type="button" class="wkrow" data-a="pokazTrening" data-id="' + esc(w.id) + '"><span class="dt"><b>' + d.getDate() + '</b><span>' + MIES[d.getMonth()] + '</span></span><span class="nm">' + esc(w.nazwa) + '<small>' + esc(bits.join(' · ')) + '</small></span><span class="muted" aria-hidden="true">›</span></button>' +
+    return '<div class="wkline"><button type="button" class="wkrow" data-a="pokazTrening" data-id="' + esc(w.id) + '"><span class="dt"><b>' + d.getDate() + '</b><span>' + MIES[d.getMonth()] + '</span></span><span class="nm">' + (ot ? '<span class="pdot ' + PROG_ST[ot.st][0] + '" title="Progres: ' + PROG_ST[ot.st][1] + '"></span>' : '') + esc(w.nazwa) + (ot && ot.rek ? ' <span class="rek-z" title="Rekordy">★' + (ot.rek > 1 ? ot.rek : '') + '</span>' : '') + '<small>' + esc(bits.join(' · ')) + '</small></span><span class="muted" aria-hidden="true">›</span></button>' +
       '<button type="button" class="btn sm ghost" data-a="edTrening" data-id="' + esc(w.id) + '" aria-label="Edytuj trening ' + esc(w.nazwa) + ', ' + fmtD(w.start) + '">Edytuj</button></div>';
   }
   function listaMiesiecy(l) {
@@ -1331,7 +1401,7 @@
     const ton = w.cw.reduce((a, c) => a + c.serie.filter(s => s.ok && !s.r).reduce((b, s) => b + (s.kg || 0) * (s.p || 0), 0), 0);
     sheet('<div class="sh-head"><div><span class="kicker">' + esc(w.nazwa) + '</span><h2>' + (ed ? 'Czas, oceny i notatka' : 'Zakończ trening') + '</h2></div><button type="button" class="x-close" data-a="zamknij" aria-label="Wróć">×</button></div>' +
       '<div class="stats">' + stat(fmtMin(min), 'czas') + stat(fmtN(ok) + '/' + fmtN(wsz), 'serie') + stat(Math.round(ton).toLocaleString('pl-PL') + ' kg', 'objętość') + '</div>' +
-      (() => { const nt = netTreningu(w); return nt ? '<p class="small"><b>Net progression ' + fmtNet(nt.net) + '</b> – względem poprzedniego razu: ▲ ' + nt.up + ' ' + odm(nt.up, 'seria lepsza', 'serie lepsze', 'serii lepszych') + ', = ' + nt.same + ', ▼ ' + nt.down + ' ' + odm(nt.down, 'seria słabsza', 'serie słabsze', 'serii słabszych') + '.</p>' : ''; })() +
+      (() => { const nt = netTreningu(w); return nt ? '<p class="small"><b>Net progression ' + fmtNet(nt.net) + '</b> – względem poprzedniego razu: ▲ ' + nt.up + ' ' + odm(nt.up, 'seria lepsza', 'serie lepsze', 'serii lepszych') + ', = ' + nt.same + ', ▼ ' + nt.down + ' ' + odm(nt.down, 'seria słabsza', 'serie słabsze', 'serii słabszych') + '.</p>' : ''; })() + progTreningHtml(w) +
       (ok < wsz ? '<p class="small muted">Niezaznaczone serie (' + fmtN(wsz - ok) + ') nie zostaną zapisane.</p>' : '') +
       '<label class="fld">Czas trwania (min)<input class="inp" id="fin-czas" data-fin="czas" type="number" inputmode="numeric" min="1" max="600" value="' + min + '"></label>' +
       '<div class="stack"><b>Intensywność treningu (sRPE)</b>' + skala('srpe', FIN.srpe, OPIS_SRPE) + '</div>' +
@@ -1353,7 +1423,7 @@
     const kol = mid => kolorSerii((o.m[mid] || 0) * 2.5);
     sheet('<div class="sh-head"><div><span class="kicker">' + fmtDL(w.start) + '</span><h2>' + esc(w.nazwa) + '</h2></div><button type="button" class="x-close" data-a="zamknij" aria-label="Zamknij">×</button></div>' +
       '<div class="stats">' + stat(w.czasMin ? fmtMin(w.czasMin) : '–', 'czas') + stat(fmtN(o.serie), 'serie') + stat(Math.round(ton).toLocaleString('pl-PL'), 'kg objętości') +
-      stat(w.srpe ? w.srpe + '/10' : '–', 'intensywność') + stat(w.przed ? w.przed + '/10' : '–', 'zmęczenie przed') + stat(w.srpe && w.czasMin ? w.srpe * w.czasMin : '–', 'obciążenie') + '</div>' + formaHtml(w) +
+      stat(w.srpe ? w.srpe + '/10' : '–', 'intensywność') + stat(w.przed ? w.przed + '/10' : '–', 'zmęczenie przed') + stat(w.srpe && w.czasMin ? w.srpe * w.czasMin : '–', 'obciążenie') + '</div>' + formaHtml(w) + progTreningHtml(w) +
       (w.notatka ? '<p class="note">' + esc(w.notatka) + '</p>' : '') +
       '<div class="mini">' + A.svg('przod', { kolor: kol }) + A.svg('tyl', { kolor: kol }) + '</div>' +
       w.cw.map(c => '<div class="stack" style="gap:4px"><b>' + esc(nazwaC(c)) + '</b><table class="sets-t">' + c.serie.map((s, j) => '<tr' + (s.r ? ' class="warm"' : '') + '><td>' + (s.r ? 'R' : c.serie.slice(0, j + 1).filter(x => !x.r && x.st === s.st).length) + (s.st || '') + '. ' + (s.kg != null ? fmtN(s.kg) + ' kg' : '–') + ' × ' + (s.p != null ? s.p : '–') + '</td><td>' + (s.rir != null ? 'RIR ' + (s.rir === -1 ? '−1' : s.rir) : '') + '</td></tr>').join('') + '</table></div>').join('') +
@@ -1816,6 +1886,7 @@
     kontoOkno: () => { zamknij(); if (window.KONTO) KONTO.otworz(); },
     motyw: el => { S.profil.ustawienia.motyw = el.dataset.v; zmienProfil(); render(); },
     formaInfo: () => arkuszForma(),
+    progInfo: () => arkuszProg(),
     ustGA: el => { ustawZgode(el.checked); toast(el.checked ? 'Statystyki włączone – dzięki!' : 'Statystyki wyłączone'); },
     usunKonto: () => { zamknij(); KONTO.usun(); },
     aiOkno: () => arkuszAI(),
@@ -1981,7 +2052,7 @@
   const TABS = ['trening', 'plan', 'anatomia', 'cwiczenia', 'historia'];
   let TAB = 'trening';
   function render() {
-    KZ = null; motyw();
+    KZ = null; SZ = null; motyw();
     $$('.tabs a').forEach(a => { a.classList.toggle('on', a.dataset.tab === TAB); a.toggleAttribute('aria-current', a.dataset.tab === TAB); });
     const tr = $('.tabs a[data-tab="trening"] span'); if (tr) tr.textContent = S.aktywny ? 'Trwa…' : 'Trening';
     ({ trening: rTrening, plan: rPlan, anatomia: rAnatomia, cwiczenia: rCwiczenia, historia: rHistoria })[TAB]();

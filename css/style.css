@@ -15,6 +15,7 @@
   --good-soft: #def2e7;
   --warn: #9a6210;
   --bad: #b8322a;
+  --p2: #11703f; --p1: #3f7f1e; --p0: #5d6675; --m1: #a35a00; --m2: #b8322a; --rek: #8a6300;
   --skin: #e4ddd6;
   --skin-line: #c9beb4;
   --bone: #f3eee8;
@@ -33,7 +34,7 @@
   :root:not([data-theme="light"]) {
     --bg: #0e1116; --surface: #171b22; --surface-2: #1d222a; --ink: #e9edf2; --muted: #98a2b1; --line: #2a3039;
     --accent: #85a3ff; --accent-soft: #1d2846; --accent-ink: #0a0f1e; --good: #4cc48a; --good-soft: #15301f;
-    --warn: #e2a64c; --bad: #f0705f; --skin: #2b3038; --skin-line: #3b414b; --bone: #3a4049; --m0: #474d58;
+    --warn: #e2a64c; --bad: #f0705f; --p2: #3fcf86; --p1: #a3d65c; --p0: #98a2b1; --m1: #f0a442; --m2: #f0705f; --rek: #f2c94c; --skin: #2b3038; --skin-line: #3b414b; --bone: #3a4049; --m0: #474d58;
     --m-line: rgba(0, 0, 0, .45); --r1: #f0705f; --r2: #c9643f; --r3: #6e4636;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 18px rgba(0, 0, 0, .25);
     color-scheme: dark;
@@ -42,7 +43,7 @@
 :root[data-theme="dark"] {
   --bg: #0e1116; --surface: #171b22; --surface-2: #1d222a; --ink: #e9edf2; --muted: #98a2b1; --line: #2a3039;
   --accent: #85a3ff; --accent-soft: #1d2846; --accent-ink: #0a0f1e; --good: #4cc48a; --good-soft: #15301f;
-  --warn: #e2a64c; --bad: #f0705f; --skin: #2b3038; --skin-line: #3b414b; --bone: #3a4049; --m0: #474d58;
+  --warn: #e2a64c; --bad: #f0705f; --p2: #3fcf86; --p1: #a3d65c; --p0: #98a2b1; --m1: #f0a442; --m2: #f0705f; --rek: #f2c94c; --skin: #2b3038; --skin-line: #3b414b; --bone: #3a4049; --m0: #474d58;
   --m-line: rgba(0, 0, 0, .45); --r1: #f0705f; --r2: #c9643f; --r3: #6e4636;
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 18px rgba(0, 0, 0, .25);
   color-scheme: dark;
@@ -468,3 +469,19 @@ h4.mies small { font-size: 12px; opacity: .8; margin-left: 4px; }
 @keyframes spl-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes spl-bar { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
 @media (prefers-reduced-motion: reduce) { .splash-mark, .splash-name, .splash-tag, .splash-bar i { animation: none; } }
+
+/* v1.11 – ocena progresu: 5 stopni + rekord */
+.tag.prog { border-color: transparent; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--k); background: color-mix(in srgb, var(--k) 15%, transparent); }
+.tag.prog.p2 { --k: var(--p2); } .tag.prog.p1 { --k: var(--p1); } .tag.prog.p0 { --k: var(--p0); }
+.tag.prog.m1 { --k: var(--m1); } .tag.prog.m2 { --k: var(--m2); }
+.tag.prog.rek { --k: var(--rek); background: color-mix(in srgb, var(--rek) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rek) 45%, transparent); }
+.tag.prog.p2, .tag.prog.m2 { background: color-mix(in srgb, var(--k) 24%, transparent); }
+.pdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; background: var(--p0); flex: none; }
+.pdot.p2 { background: var(--p2); } .pdot.p1 { background: var(--p1); } .pdot.m1 { background: var(--m1); } .pdot.m2 { background: var(--m2); }
+.pdot.rek { background: var(--rek); box-shadow: 0 0 0 2px color-mix(in srgb, var(--rek) 35%, transparent); }
+.rek-z { color: var(--rek); font-weight: 700; }
+.net-l .up2 { color: var(--p2); font-weight: 700; } .net-l .up { color: var(--p1); font-weight: 600; } .net-l .same { color: var(--p0); }
+.net-l .down { color: var(--m1); font-weight: 600; } .net-l .down2 { color: var(--m2); font-weight: 700; }
+.prog-skala { display: grid; gap: 6px; margin: 4px 0 10px; }
+.prog-skala .li { display: flex; gap: 10px; align-items: center; }
+.prog-skala .tag { min-width: 150px; justify-content: flex-start; }
