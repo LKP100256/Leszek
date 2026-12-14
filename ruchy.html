@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Animacje ruchów – Progress</title>
+<link rel="icon" href="ikony/192.png">
+<link rel="stylesheet" href="css/style.css">
+<script>try { var m = localStorage.getItem('trening-motyw'); if (m === 'light' || m === 'dark') document.documentElement.dataset.theme = m; } catch (e) { }</script>
+</head>
+<body>
+<main class="doc" style="max-width:1100px">
+<a class="wroc" href="./">← Wróć do aplikacji</a>
+<h1>Animacje ruchów</h1>
+<p class="small muted">Każdy wzorzec ruchowy z kart mięśni ma swoją animację. <b style="color:var(--warn)">▲ Koncentryczna</b> – mięsień (czerwony) skraca się i grubieje, <b style="color:var(--accent)">▼ ekscentryczna</b> – wydłuża się pod kontrolą (zwykle 2× wolniej). Pasek na dole pokazuje, gdzie jesteś w powtórzeniu. Pod każdą animacją: wzorce, które jej używają. W aplikacji: Anatomia → mięsień → „▶ ruch” albo Szczegóły ćwiczenia.</p>
+<div class="gal" id="gal"></div>
+</main>
+<script src="js/miesnie.js"></script>
+<script src="js/ruchy.js"></script>
+<script>
+(function () {
+  const I = window.MIESNIE_INFO || {}, uzycia = {}, k = new URLSearchParams(location.search).get('klatka');
+  for (const m of Object.values(I)) for (const [r] of (m.wz || [])) { const a = RUCHY.znajdz(r); if (a) (uzycia[a] = uzycia[a] || new Set()).add(r); }
+  const gal = document.getElementById('gal');
+  for (const id of RUCHY.lista()) {
+    const s = RUCHY.spec(id), c = document.createElement('section');
+    c.className = 'card'; c.dataset.id = id;
+    c.innerHTML = '<h3>' + s.n + '</h3><div class="ruch-box anim"></div><p class="small muted">' + [...(uzycia[id] || [])].join(' · ') + '</p>';
+    gal.appendChild(c);
+  }
+  if (k != null) { document.querySelectorAll('.gal .card').forEach(c => RUCHY.mount(c.querySelector('.anim'), c.dataset.id, { k: +k })); return; }
+  // animuję tylko widoczne – mniej pracy dla telefonu
+  const io = new IntersectionObserver(es => es.forEach(e => {
+    const box = e.target.querySelector('.anim');
+    if (e.isIntersecting) { if (!box._a) box._a = RUCHY.mount(box, e.target.dataset.id); }
+    else if (box._a) { box._a.stop(); box._a = null; }
+  }), { rootMargin: '100px' });
+  document.querySelectorAll('.gal .card').forEach(c => io.observe(c));
+})();
+</script>
+</body>
+</html>
