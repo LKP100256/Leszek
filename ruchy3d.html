@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wzorce ruchowe 3D – Progress</title>
+<link rel="icon" href="ikony/192.png">
+<style>
+  :root { --bg:#eef0f4; --ink:#151922; --muted:#5f6878; --line:#dde1e8; --surf:#fff; --acc:#2149c4; --gl:#e03131; --po:#f59f00; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; }
+  body { font:14px/1.4 system-ui, 'Segoe UI', sans-serif; background:var(--bg); color:var(--ink); display:grid; grid-template-columns:340px 1fr; grid-template-rows:100%; }
+  aside { overflow:auto; border-right:1px solid var(--line); background:#f7f8fa; display:flex; flex-direction:column; }
+  header { padding:14px 16px 6px; }
+  h1 { margin:0; font-size:17px; letter-spacing:.04em; text-transform:uppercase; }
+  .sub { color:var(--muted); font-size:12px; margin-top:2px; }
+  .tabs { display:flex; gap:6px; padding:8px 16px; position:sticky; top:0; background:#f7f8fa; z-index:2; border-bottom:1px solid var(--line); }
+  .tabs button { flex:1; border:1px solid var(--line); background:var(--surf); border-radius:10px; padding:7px 0; font:600 13px system-ui; cursor:pointer; }
+  .tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  #lista { padding:6px 12px 20px; }
+  .gr { margin:12px 4px 4px; font:700 11px system-ui; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .poz { display:flex; align-items:center; gap:8px; width:100%; text-align:left; border:0; background:none; padding:7px 8px; border-radius:9px; cursor:pointer; font:500 13.5px system-ui; color:var(--ink); }
+  .poz:hover { background:#e9ecf2; }
+  .poz.on { background:var(--ink); color:#fff; }
+  .kr { width:9px; height:9px; border-radius:50%; flex:0 0 auto; }
+  main { position:relative; overflow:hidden; }
+  #scena { position:absolute; inset:0; }
+  #scena canvas { display:block; width:100%; height:100%; touch-action:none; }
+  #karta { margin:6px 12px 10px; background:#fff; border:1px solid var(--line); border-radius:14px; padding:12px 14px; }
+  #karta h2 { margin:0 0 4px; font-size:16px; }
+  .pl { display:inline-block; padding:2px 9px; border-radius:999px; font:700 11.5px system-ui; color:#fff; }
+  .kat { font:700 30px system-ui; font-variant-numeric:tabular-nums; }
+  .faza { font-size:12.5px; font-weight:600; }
+  .mm { display:flex; flex-wrap:wrap; gap:5px; margin:4px 0 6px; }
+  .mm span { border-radius:999px; padding:3px 9px; font:600 12px system-ui; cursor:pointer; }
+  .mm .g { background:#ffe3e3; color:#a51111; } .mm .p { background:#fff1d6; color:#8a5300; }
+  .lbl { font:700 11px system-ui; text-transform:uppercase; color:var(--muted); letter-spacing:.05em; margin-top:8px; }
+  .small { font-size:12.5px; color:var(--muted); }
+  .wzl { margin:6px 0; padding:7px 9px; background:#f3f5f9; border-radius:10px; }
+  .wzl .t { font-size:13px; margin-bottom:4px; }
+  .btn { border:1px solid var(--line); background:var(--surf); border-radius:9px; padding:5px 10px; font:600 12.5px system-ui; cursor:pointer; margin:2px 4px 2px 0; }
+  .btn.play { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .tag { font:700 10.5px system-ui; color:#7048e8; background:#efe9ff; border-radius:6px; padding:1px 6px; margin-left:4px; }
+  #pasek { position:absolute; left:0; right:0; bottom:0; display:flex; gap:8px; align-items:center; padding:10px 14px; background:linear-gradient(transparent, rgba(238,240,244,.96) 35%); flex-wrap:wrap; }
+  #pasek button { border:1px solid var(--line); background:var(--surf); border-radius:10px; padding:7px 11px; font:600 13px system-ui; cursor:pointer; }
+  #pasek button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
+  #suw { flex:1; min-width:140px; accent-color:var(--acc); }
+  #legenda { position:absolute; right:14px; top:14px; background:rgba(255,255,255,.9); border-radius:10px; padding:7px 10px; font-size:12px; line-height:1.7; }
+  #legenda i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+  #tip { position:absolute; pointer-events:none; background:#151922; color:#fff; font-size:12px; padding:3px 8px; border-radius:6px; display:none; }
+  #ladowanie { position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); }
+  @media (max-width: 820px) {
+    body { grid-template-columns:100%; grid-template-rows:62vh auto; }
+    main { grid-row:1; } aside { grid-row:2; border-right:0; border-top:1px solid var(--line); }
+    #legenda { top:8px; right:8px; }
+  }
+</style>
+<script src="js/anatomia.js"></script>
+<script src="js/miesnie.js"></script>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+</head>
+<body>
+<aside>
+  <header><a href="./" style="font:600 13px system-ui;color:var(--acc);text-decoration:none">← Wróć do aplikacji</a><h1>Wzorce ruchowe 3D</h1><div class="sub">Ruch stawu w płaszczyźnie, a nie konkretne ćwiczenie. Dotknij mięśnia na modelu, żeby zobaczyć jego ruchy.</div></header>
+  <div id="karta"></div>
+  <div class="tabs"><button id="tW" class="on">Wzorce</button><button id="tM">Mięśnie</button></div>
+  <div id="lista"></div>
+</aside>
+<main>
+  <div id="scena"><div id="ladowanie">Ładowanie modelu…</div></div>
+  <div id="legenda"><div><i style="background:var(--gl)"></i>mięśnie główne</div><div><i style="background:var(--po)"></i>pomocnicze</div><div><i style="background:repeating-linear-gradient(45deg,var(--gl) 0 2px,#fff 2px 4px)"></i>głęboki (pod spodem)</div></div>
+  <div id="pasek">
+    <button id="play">⏸</button>
+    <input id="suw" type="range" min="0" max="1000" value="0" aria-label="Faza ruchu">
+    <button data-k="auto" class="on">Auto</button><button data-k="przod">Przód</button><button data-k="bok">Bok</button><button data-k="tyl">Tył</button><button data-k="gora">Góra</button><button data-k="skos">Skos</button>
+  </div>
+  <div id="tip"></div>
+</main>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { zbudujModel } from './js/mh-model.js';
+import { WZORCE, WZ, GRUPY, PL, MIESIEN_WZ, PROPOZYCJE } from './js/wzorce.js';
+
+const A = window.ANAT, INFO = window.MIESNIE_INFO || {};
+const nazwa = id => (A.M[id] ? A.M[id].n : id);
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- scena ----------
+const el = $('#scena');
+const R = new THREE.WebGLRenderer({ antialias: true }); R.setPixelRatio(Math.min(2, devicePixelRatio)); el.appendChild(R.domElement);
+const S = new THREE.Scene(); S.background = new THREE.Color('#eef0f4');
+const C = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
+const O = new OrbitControls(C, R.domElement); O.enableDamping = true; O.minDistance = 1.2; O.maxDistance = 9; O.target.set(0, 1, 0);
+function rozmiar() {
+  const w = el.clientWidth, h = el.clientHeight; R.setSize(w, h, false); C.aspect = w / h;
+  C.updateProjectionMatrix();
+}
+new ResizeObserver(rozmiar).observe(el);
+// cień pod stopami
+{ const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(20,28,45,.32)'); gr.addColorStop(1, 'rgba(20,28,45,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = 0.002; S.add(m); }
+const lawka = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 0.42), new THREE.MeshLambertMaterial({ color: '#9aa3b2' })); lawka.visible = false; S.add(lawka);
+S.add(new THREE.HemisphereLight('#ffffff', '#9099a8', 2.2));
+
+const M = await zbudujModel();
+$('#ladowanie').remove();
+S.add(M.mesh);
+const K = M.kosci, wp = n => K[n].getWorldPosition(new THREE.Vector3());
+const ctx = { L1: wp('calf_l').distanceTo(wp('thigh_l')), L2: wp('foot_l').distanceTo(wp('calf_l')), stopa: Math.abs(wp('ball_l').z - wp('foot_l').z) };
+window.M = M; window.THREE = THREE;
+
+// ---------- płaszczyzna ruchu: tarcza, oś, ślad ----------
+const grupaPl = new THREE.Group(); S.add(grupaPl);
+let tor = null;
+function zbudujPlaszczyzne(w) {
+  grupaPl.clear(); tor = null;
+  if (!w.koniec) return;
+  const st = w.strona || 'l', bn = n => (K[n] ? n : n + '_' + st);
+  const pts = [], stawy = [];
+  for (let i = 0; i <= 36; i++) { const k = w.od + (w.do - w.od) * i / 36, r = w.f(k, ctx); M.pozuj(r.ruchy, r.przes); pts.push(wp(bn(w.koniec))); stawy.push(wp(bn(w.staw))); }
+  const c = stawy.reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(1 / stawy.length);
+  const n = new THREE.Vector3();
+  for (let i = 0; i < pts.length - 1; i++) n.add(pts[i].clone().sub(c).cross(pts[i + 1].clone().sub(c)));
+  if (n.lengthSq() < 1e-10) return;
+  n.normalize();
+  const kol = new THREE.Color(PL[w.pl][1]);
+  const rMax = Math.max(0.12, ...pts.map(p => p.clone().sub(c).projectOnPlane(n).length())) * 1.12;
+  const tarcza = new THREE.Mesh(new THREE.CircleGeometry(rMax, 64), new THREE.MeshBasicMaterial({ color: kol, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false }));
+  tarcza.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n); tarcza.position.copy(c); tarcza.renderOrder = 2;
+  const obw = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 64 }, (_, i) => new THREE.Vector3(Math.cos(i / 64 * 2 * Math.PI) * rMax, Math.sin(i / 64 * 2 * Math.PI) * rMax, 0))), new THREE.LineBasicMaterial({ color: kol, transparent: true, opacity: 0.45 }));
+  obw.quaternion.copy(tarcza.quaternion); obw.position.copy(c);
+  const sl = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 80, 0.006, 6, false), new THREE.MeshBasicMaterial({ color: kol }));
+  const os = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, rMax * 0.9, 8), new THREE.MeshBasicMaterial({ color: kol }));
+  os.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n); os.position.copy(c);
+  const kulka = new THREE.Mesh(new THREE.SphereGeometry(0.016, 16, 12), new THREE.MeshBasicMaterial({ color: kol }));
+  grupaPl.add(tarcza, obw, sl, os, kulka);
+  tor = { kulka, koniec: bn(w.koniec) };
+}
+
+// ---------- stan ----------
+let W = null, wyb = null, t = 0, gra = true, kamTryb = 'auto', przeciaganie = false, ostU = 0;
+const T = 3.4;
+const KAM = { przod: [0, 0.15, 1], bok: [1, 0.12, 0.02], tyl: [0, 0.15, -1], gora: [0.0001, 1, 0.42], skos: [0.75, 0.32, 0.85] };
+function ustawKamere(k) {
+  const w = W, ty = w ? Math.min(1.3, Math.max(0.75, wp(K[w.staw] ? w.staw : w.staw + '_' + (w.strona || 'l')).y)) : 1;
+  const d = KAM[k] || KAM.przod, L = Math.hypot(...d), dist = 4.6;
+  const strona = w && w.strona === 'r' && k === 'bok' ? -1 : 1;
+  O.target.set(0, ty, 0); C.position.set(strona * d[0] / L * dist, ty + d[1] / L * dist, d[2] / L * dist); O.update();
+}
+function wybierzWzorzec(id, zMiesnia) {
+  W = WZ[id]; t = 0; ostU = 0;
+  document.querySelectorAll('.poz[data-w]').forEach(b => b.classList.toggle('on', b.dataset.w === id));
+  M.podswietl(W.gl, W.po, wyb, W.strona);
+  zbudujPlaszczyzne(W);
+  ustawKamere(kamTryb === 'auto' ? W.kam : kamTryb);
+  if (!zMiesnia) kartaWzorca();
+  else kartaMiesnia(wyb, id);
+}
+function kartaWzorca() {
+  const w = W, p = PL[w.pl];
+  $('#karta').innerHTML = `<h2>${esc(w.n)}</h2>
+    <span class="pl" style="background:${p[1]}">${p[0]}</span> <span class="small">oś: ${p[2]}${w.strona ? ' · strona ' + (w.strona === 'l' ? 'lewa' : 'prawa') : ''}</span>
+    <div style="display:flex;align-items:baseline;gap:10px;margin-top:6px"><span class="kat" id="kat">0°</span><span class="faza" id="faza"></span></div>
+    <div class="small">zakres: ${w.bezKata ? 'napięcie' : w.od + '° → ' + w.do + '°'}</div>
+    <div class="lbl">Mięśnie główne</div><div class="mm">${w.gl.map(m => `<span class="g" data-m="${m}">${esc(nazwa(m))}</span>`).join('') || '<span class="small">—</span>'}</div>
+    ${w.po.length ? `<div class="lbl">Pomocnicze</div><div class="mm">${w.po.map(m => `<span class="p" data-m="${m}">${esc(nazwa(m))}</span>`).join('')}</div>` : ''}
+    <div class="lbl">Przykłady</div><div class="small">${esc(w.cw)}</div>`;
+}
+function kartaMiesnia(id, aktywny) {
+  const m = A.M[id]; if (!m) return;
+  const wz = (INFO[id] || {}).wz || [], mp = MIESIEN_WZ[id] || [], pr = PROPOZYCJE[id] || [];
+  const przyc = ids => ids.map(x => `<button class="btn ${x === aktywny ? 'play' : ''}" data-w="${x}">▶ ${esc(WZ[x].n)}</button>`).join('');
+  $('#karta').innerHTML = `<h2>${esc(m.n)}</h2><div class="small"><i>${esc(m.l)}</i>${m.gl ? ' · mięsień głęboki' : ''}</div>
+    ${m.o ? `<div class="small" style="margin-top:4px">${esc(m.o)}</div>` : ''}
+    <div class="lbl">Wzorce ruchowe (z aplikacji)</div>
+    ${wz.map((x, i) => `<div class="wzl"><div class="t">${esc(x[0])}</div>${przyc(mp[i] || [])}</div>`).join('') || '<div class="small">Brak wzorców.</div>'}
+    ${pr.length ? `<div class="lbl">Brakuje w aplikacji <span class="tag">propozycja</span></div>${pr.map(x => `<div class="wzl"><div class="t">${esc(x[0])}</div>${przyc([x[1]])}</div>`).join('')}` : ''}
+    ${aktywny ? `<div style="display:flex;align-items:baseline;gap:10px;margin-top:6px"><span class="kat" id="kat">0°</span><span class="faza" id="faza"></span></div>` : ''}`;
+}
+function wybierzMiesien(id) {
+  wyb = id;
+  document.querySelectorAll('.poz[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === id));
+  const pierwszy = ((MIESIEN_WZ[id] || [])[0] || [])[0];
+  if (pierwszy) wybierzWzorzec(pierwszy, true); else { M.podswietl([], [], id); kartaMiesnia(id); }
+}
+
+// ---------- listy ----------
+let zakladka = 'w';
+function lista() {
+  const L = $('#lista');
+  if (zakladka === 'w') {
+    L.innerHTML = GRUPY.map(([g, n]) => `<div class="gr">${n}</div>` + WZORCE.filter(w => w.g === g).map(w => `<button class="poz ${W && W.id === w.id ? 'on' : ''}" data-w="${w.id}"><span class="kr" style="background:${PL[w.pl][1]}"></span>${esc(w.n)}</button>`).join('')).join('');
+  } else {
+    L.innerHTML = A.GRUPY.map(g => `<div class="gr">${esc(g.n)}</div>` + A.MIESNIE.filter(m => m.g === g.id).map(m => `<button class="poz ${wyb === m.id ? 'on' : ''}" data-m="${m.id}"><span class="kr" style="background:${m.gl ? '#adb5bd' : '#e03131'}"></span>${esc(m.n)}</button>`).join('')).join('');
+  }
+}
+$('#tW').onclick = () => { zakladka = 'w'; $('#tW').classList.add('on'); $('#tM').classList.remove('on'); lista(); };
+$('#tM').onclick = () => { zakladka = 'm'; $('#tM').classList.add('on'); $('#tW').classList.remove('on'); lista(); };
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-w]');
+  if (b) { const zM = !!b.closest('#karta') && !!wyb; if (!zM) { wyb = null; document.querySelectorAll('.poz[data-m]').forEach(x => x.classList.remove('on')); } wybierzWzorzec(b.dataset.w, zM); return; }
+  const m = e.target.closest('[data-m]'); if (m) wybierzMiesien(m.dataset.m);
+});
+
+// ---------- pasek ----------
+$('#play').onclick = () => { gra = !gra; $('#play').textContent = gra ? '⏸' : '▶'; };
+$('#suw').addEventListener('input', () => { gra = false; $('#play').textContent = '▶'; t = (+$('#suw').value / 1000) * T / 2; });
+document.querySelectorAll('#pasek [data-k]').forEach(b => b.onclick = () => {
+  kamTryb = b.dataset.k; document.querySelectorAll('#pasek [data-k]').forEach(x => x.classList.toggle('on', x === b));
+  ustawKamere(kamTryb === 'auto' ? (W ? W.kam : 'przod') : kamTryb);
+});
+
+// ---------- dotknięcie mięśnia ----------
+const rc = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let down = null;
+function trafienie(e) {
+  const r = R.domElement.getBoundingClientRect(); ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  rc.setFromCamera(ptr, C); const h = rc.intersectObject(M.mesh, false)[0]; return h ? M.miesienZTrafienia(h) : null;
+}
+R.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
+R.domElement.addEventListener('pointerup', e => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) { const id = trafienie(e); if (id) wybierzMiesien(id); } down = null; });
+let hv = 0;
+R.domElement.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' || hv) return;
+  hv = requestAnimationFrame(() => { hv = 0; const id = trafienie(e), tip = $('#tip'); if (id) { tip.style.display = 'block'; const r = el.getBoundingClientRect(); tip.style.left = (e.clientX - r.left + 12) + 'px'; tip.style.top = (e.clientY - r.top + 12) + 'px'; tip.textContent = nazwa(id); } else tip.style.display = 'none'; R.domElement.style.cursor = id ? 'pointer' : 'grab'; });
+});
+
+// ---------- pętla ----------
+const zegar = new THREE.Clock();
+function klatka() {
+  const dt = Math.min(0.05, zegar.getDelta());
+  if (W) {
+    if (gra) t += dt;
+    const ph = (t % T) / T, u = 0.5 - 0.5 * Math.cos(ph * 2 * Math.PI), konc = ph < 0.5;
+    if (gra) $('#suw').value = Math.round(u * 1000);
+    const k = W.od + (W.do - W.od) * u, r = W.f(k, ctx);
+    M.pozuj(r.ruchy, r.przes); M.U.uWciag.value = r.wciag || 0;
+    const akt = gra ? (konc ? 1 : 0.35) : 0.8; M.U.uAkt.value += (akt - M.U.uAkt.value) * Math.min(1, dt * 6);
+    if (r.lawka) { const hy = (wp('thigh_l').y + wp('thigh_r').y) / 2, hz = (wp('thigh_l').z + wp('calf_l').z) / 2; lawka.visible = true; lawka.position.set(0, hy - 0.115, hz - 0.02); } else lawka.visible = false;
+    if (tor) tor.kulka.position.copy(wp(tor.koniec));
+    const ka = $('#kat'), fa = $('#faza');
+    if (ka) ka.textContent = W.bezKata ? Math.round(u * 100) + '%' : Math.round(k) + '°';
+    if (fa) { fa.textContent = !gra ? '' : konc ? '▲ koncentryczna – mięśnie główne się skracają' : '▼ ekscentryczna – wydłużają się pod kontrolą'; fa.style.color = konc ? '#a51111' : '#5f6878'; }
+  }
+  O.update(); R.render(S, C); requestAnimationFrame(klatka);
+}
+window.ustaw = (id, u, kam) => { if (id) wybierzWzorzec(id); gra = false; $('#play').textContent = '▶'; t = u * T / 2; if (kam) ustawKamere(kam); };   // hak do testów
+// v1.13: #id wzorca w adresie (np. ruchy3d.html#bark_od) wybiera go od razu
+rozmiar(); lista(); wybierzWzorzec(WZ[location.hash.slice(1)] ? location.hash.slice(1) : 'bark_od'); klatka();
+</script>
+</body>
+</html>

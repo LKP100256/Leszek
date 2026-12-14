@@ -541,3 +541,45 @@ h4.mies small { font-size: 12px; opacity: .8; margin-left: 4px; }
 .mx .chips .chip.on { border-color: var(--accent); }
 .wz .row.between { align-items: center; gap: 6px; }
 .slot .alt .tag { white-space: normal; }
+
+/* ==== v1.13 ==== */
+/* pasek tygodnia: granatowa obwódka = wybrany dzień, najechanie przenosi ją na dzień pod kursorem; dziś = kropka pod skrótem */
+.week .d.dzis { border-color: var(--line); box-shadow: none; }
+.week .d.zrob.dzis { border-color: transparent; }
+.week .d.dzis b::after { content: ''; display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin: 4px auto 0; }
+.week .d.wyb { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+@media (hover: hover) {
+  .week:hover .d.wyb:not(:hover) { box-shadow: none; border-color: var(--line); }
+  .week button.d:hover { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent), 0 6px 14px rgba(0, 0, 0, .10); background: var(--accent-soft); transform: translateY(-2px); }
+}
+/* animacje 3D (js/ruch3d.js) */
+.ruch-box.r3 { position: relative; height: min(56vh, 430px); padding: 0; overflow: hidden; display: grid; place-items: center; }
+.ruch-box.r3 .rz { height: 100%; width: auto; max-width: 100%; }
+.r3-plotno { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.r3-faza { position: absolute; left: 8px; right: 8px; top: 8px; text-align: center; font: 700 12px var(--font-b); color: var(--muted); pointer-events: none; text-shadow: 0 1px 2px var(--surface); }
+.r3-faza[data-f="kon"] { color: var(--warn); }
+.r3-faza[data-f="ekc"] { color: var(--accent); }
+#ruch-stan { text-align: center; min-height: 1.2em; }
+#ruch-stan .zdot { margin-right: 6px; vertical-align: -1px; }
+#ruch-kam, #ruch-wz { justify-content: center; gap: 6px; }
+/* net progression */
+.netw rect.up { fill: var(--good); opacity: .55; }
+.netw rect.dn { fill: var(--bad); opacity: .55; }
+.netw .cum { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+.nzr { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.nzb { display: flex; height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.nzb i { display: block; height: 100%; }
+.nzb .up { background: var(--good); }
+.nzb .dn { background: var(--bad); }
+/* edycja całego planu */
+.slot.ed { grid-template-columns: 26px minmax(0, 1fr) auto; grid-template-areas: "u n x" "u s s"; row-gap: 6px; cursor: default; }
+.slot.ed:hover { background: none; }
+.slot.ed .uchwyt { grid-area: u; font-size: 20px; color: var(--muted); cursor: grab; touch-action: none; user-select: none; text-align: center; padding: 10px 0; }
+.slot.ed .nm { grid-area: n; background: none; border: 0; padding: 0; text-align: left; font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
+.slot.ed .x-usun { grid-area: x; width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--bad); font-size: 20px; line-height: 1; cursor: pointer; }
+.ed-ster { grid-area: s; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.stepper.sm button { width: 34px; height: 34px; font-size: 17px; }
+.stepper.sm b { min-width: 30px; font-size: 17px; }
+.ed-gl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 12px 16px; }
+.day.ed footer { padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+[data-sort="plan"]:empty { min-height: 52px; border: 2px dashed var(--line); border-radius: 12px; margin: 8px 16px; }

@@ -1,7 +1,7 @@
 /* sw.js – najpierw sieć (telefon od razu dostaje nową wersję), bez sieci kopia z pamięci (działa offline na siłowni).
    shortcut: plik trafia do pamięci przy pierwszym użyciu online (np. model 3D), lista plików do wstępnego pobrania – gdy zabraknie offline. */
 const CACHE = 'trening';
-const OBCE = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//;
+const OBCE = /^https:\/\/(fonts\.googleapis\.com\/|fonts\.gstatic\.com\/|cdn\.jsdelivr\.net\/npm\/three@)/; // v1.13: three.js dla animacji 3D też offline
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

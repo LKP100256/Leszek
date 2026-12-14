@@ -515,7 +515,7 @@
     const I = (window.MIESNIE_INFO || {})[id]; if (!I) return '';
     const p = I.t1 ? parseFloat(I.t1) : null;
     const powt = p == null ? '' : p >= 60 ? 'sens ma więcej powtórzeń (ok. 12–30)' : p <= 40 ? 'można więcej pracować w niższych powtórzeniach (ok. 6–12)' : 'pasuje szeroki zakres (ok. 6–20)';
-    return '<div class="stack"><h3>Wzorce ruchowe i przykładowe ćwiczenia</h3>' + I.wz.map(([r, l]) => '<div class="wz"><div class="row between"><b class="small">' + esc(r) + '</b>' + (window.RUCHY && RUCHY.znajdz(r) ? ruchChip(r, id) : '') + '</div><div class="chips wrap">' + l.split(' ').filter(x => cw(x)).map(x => '<button type="button" class="chip" data-a="exInfo" data-id="' + x + '">' + esc(nazwa(x)) + '</button>').join('') + '</div></div>').join('') +
+    return '<div class="stack"><h3>Wzorce ruchowe i przykładowe ćwiczenia</h3>' + I.wz.map(([r, l], i) => '<div class="wz"><div class="row between"><b class="small">' + esc(r) + '</b>' + ruchChip(r, id, 'ruch', i) + '</div><div class="chips wrap">' + l.split(' ').filter(x => cw(x)).map(x => '<button type="button" class="chip" data-a="exInfo" data-id="' + x + '">' + esc(nazwa(x)) + '</button>').join('') + '</div></div>').join('') +
       (I.tr ? '<p class="small"><b>Trudny do trenowania:</b> ' + esc(I.tr) + '</p>' : '') +
       '<p class="small"><b>Włókna:</b> ' + (I.t1 ? 'ok. ' + esc(I.t1) + '% wolnokurczliwych (typ I), reszta szybkokurczliwe (typ II) – ' + powt + '. Przy seriach blisko upadku zakres ok. 6–30 powtórzeń daje podobny przyrost, więc to wskazówka, nie reguła.' : 'brak danych o proporcji włókien w tym mięśniu.') + '</p>' +
       (I.t1 ? '<details><summary class="small">Źródła (2)</summary><ul class="src">' + zrHtml('johnson73') + zrHtml('schoenfeld17lh') + '</ul></details>' : '') + '</div>';
@@ -745,28 +745,44 @@
   }
   // v1.10 – Net progression (jak w Tracked): każda zrobiona seria robocza porównana z serią o tym samym numerze (i stronie) z poprzedniego razu.
   // Werdykt z siły serii wg Brzyckiego (ciężar × (powt. + RIR)) – ten sam wynik przy wyższym RIR = lepiej; ±0,5% = tak samo.
-  const silaS = s => s.kg ? s.kg * 36 / (37 - Math.min(30, s.p + Math.max(0, s.rir || 0))) : s.p + Math.max(0, s.rir || 0);
+  // v1.13 – RIR liczę tylko, gdy wpisany w obu porównywanych seriach (inaczej brak RIR = 0 zaniżał serię);
+  // ciężar dołożony do ćwiczenia z masą ciała (wcześniej 0 kg) = lepiej; zapamiętuję, skąd zmiana: ciężar, powtórzenia czy RIR.
+  const jestRir = s => s.rir != null && s.rir !== '';
+  const silaS = (s, zRir) => { const p = s.p + (zRir ? Math.max(0, +s.rir || 0) : 0); return s.kg ? s.kg * 36 / (37 - Math.min(30, p)) : p; };
+  const ZR0 = () => ({ kg: [0, 0], p: [0, 0], rir: [0, 0] });
   function netProg(c, przed) {
     const pr = ostatnio(c.ex, przed); if (!pr) return null;
-    const out = { up: 0, down: 0, same: 0, l: [] }, nr = {};
+    const out = { up: 0, down: 0, same: 0, l: [], zr: ZR0(), pw: pr.w }, nr = {};
     for (const s of c.serie) {
       if (!s.ok || s.r || s.p == null) continue;
       const st = s.st || '', k = nr[st] = (nr[st] || 0) + 1, prev = pr.serie.filter(x => (x.st || '') === st && x.p != null)[k - 1];
       if (!prev) continue;
-      const a = silaS(s), b = silaS(prev), z = b ? a / b - 1 : 0, v = z > 0.005 ? 1 : z < -0.005 ? -1 : 0;
+      const zr = jestRir(s) && jestRir(prev), a = silaS(s, zr), b = silaS(prev, zr);
+      const z = !s.kg !== !prev.kg ? (s.kg ? 1 : -1) : b ? a / b - 1 : 0, v = z > 0.005 ? 1 : z < -0.005 ? -1 : 0;
       if (v > 0) out.up++; else if (v < 0) out.down++; else out.same++;
-      const dk = (s.kg || 0) - (prev.kg || 0), dp = s.p - prev.p, dr = (s.rir != null && s.rir !== '' && prev.rir != null && prev.rir !== '') ? s.rir - prev.rir : 0;
-      const co = [dk ? (dk > 0 ? '+' : '−') + fmtN(Math.abs(dk)) + ' kg' : '', dp ? (dp > 0 ? '+' : '−') + Math.abs(dp) + ' powt.' : '', dr ? 'RIR ' + (dr > 0 ? '+' : '−') + Math.abs(dr) : ''].filter(Boolean).join(', ');
-      out.l.push({ nazwa: (st ? st + ' ' : '') + k, v, mocno: Math.abs(z) > 0.025, co: co || 'bez zmian' });
+      const dk = (s.kg || 0) - (prev.kg || 0), dp = s.p - prev.p, dr = zr ? s.rir - prev.rir : 0, skad = v ? (dk * v > 0 ? 'kg' : dp * v > 0 ? 'p' : 'rir') : null;
+      if (skad) out.zr[skad][v > 0 ? 0 : 1]++;
+      const co = [dk ? (dk > 0 ? '+' : '−') + String(Math.round(Math.abs(dk) * 100) / 100).replace('.', ',') + ' kg' : '', dp ? (dp > 0 ? '+' : '−') + Math.abs(dp) + ' powt.' : '', dr ? 'RIR ' + (dr > 0 ? '+' : '−') + Math.abs(dr) : ''].filter(Boolean).join(', ');
+      out.l.push({ nazwa: (st ? st + ' ' : '') + k, v, mocno: Math.abs(z) > 0.025, co: co || 'bez zmian', skad });
     }
     out.net = out.up - out.down; out.n = out.l.length;
     return out.n ? out : null;
   }
-  const fmtNet = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n);
+  const fmtNet = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + fmtN(Math.abs(n));
   function netTreningu(w) {
-    const o = { up: 0, down: 0, same: 0, n: 0 };
-    for (const c of w.cw) { const x = netProg(c, w.start); if (x) { o.up += x.up; o.down += x.down; o.same += x.same; o.n += x.n; } }
+    const o = { up: 0, down: 0, same: 0, n: 0, zr: ZR0(), cw: [] };
+    for (const c of w.cw) {
+      const x = netProg(c, w.start); if (!x) continue;
+      o.up += x.up; o.down += x.down; o.same += x.same; o.n += x.n; o.cw.push({ c, x });
+      for (const k in o.zr) { o.zr[k][0] += x.zr[k][0]; o.zr[k][1] += x.zr[k][1]; }
+    }
     o.net = o.up - o.down; return o.n ? o : null;
+  }
+  // v1.13 – net progression w czasie: treningi od najstarszego, z sumą netto narastająco
+  function netOkres(od) {
+    const l = treningiLista().filter(w => !od || w.start >= od).reverse().map(w => ({ w, nt: netTreningu(w) })).filter(x => x.nt), s = { up: 0, down: 0, same: 0, n: 0, zr: ZR0() };
+    for (const { nt } of l) { s.up += nt.up; s.down += nt.down; s.same += nt.same; s.n += nt.n; for (const k in s.zr) { s.zr[k][0] += nt.zr[k][0]; s.zr[k][1] += nt.zr[k][1]; } }
+    s.net = s.up - s.down; return { l, s };
   }
 
   // ==== OCENA PROGRESU (v1.11) =============================================
@@ -1008,23 +1024,41 @@
     return '<button type="button" class="slot" data-a="edSlot" data-d="' + d.id + '" data-s="' + s.id + '" data-sid="' + s.id + '" data-chwyt><span class="x">' + s.serie + '×</span><span class="nm">' + nm +
       '<small>' + esc([s.nota, gl, s.rir != null && s.rir !== (plan().rir != null ? plan().rir : 2) && !/RIR/i.test(s.nota || '') ? 'RIR ' + fmtRir(s.rir) : ''].filter(Boolean).join(' · ')) + '</small></span>' + (rozgSlot(s) ? '<span class="rzt">+' + rozgSlot(s) + ' R</span>' : '') + '<span class="chev" aria-hidden="true">›</span></button>';
   }
+  // v1.13 – tryb edycji całego planu: nazwa i dzień tygodnia, serie, RIR i usuwanie od razu w wierszach, bez otwierania dni po kolei
+  function slotEdWiersz(d, s) {
+    const at = ' data-d="' + d.id + '" data-s="' + s.id + '"', st = (a, v, t, l) => '<button type="button" data-a="' + a + '"' + at + ' data-v="' + v + '" aria-label="' + l + '">' + t + '</button>';
+    return '<div class="slot ed" data-sid="' + s.id + '"><span class="uchwyt" data-chwyt title="Przytrzymaj i przeciągnij – także do innego dnia" aria-hidden="true">⠿</span>' +
+      '<button type="button" class="nm" data-a="edSlot"' + at + '>' + esc(nazwa(s.ex)) + (s.alt && s.alt.length ? '<small>co tydzień z: ' + esc(nazwa(s.alt[0])) + '</small>' : '') + '</button>' +
+      '<button type="button" class="x-usun" data-a="pUsun"' + at + ' aria-label="Usuń z planu: ' + esc(nazwa(s.ex)) + '">×</button>' +
+      '<span class="ed-ster"><span class="small muted">Serie</span><span class="stepper sm">' + st('pSerie', -1, '−', 'Mniej serii') + '<b>' + s.serie + '</b>' + st('pSerie', 1, '+', 'Więcej serii') + '</span>' +
+      '<span class="small muted">RIR</span><span class="stepper sm">' + st('pRir', -1, '−', 'Bliżej upadku') + '<b>' + fmtRir(rirSlot(s)) + '</b>' + st('pRir', 1, '+', 'Dalej od upadku') + '</span></span></div>';
+  }
   function rPlan() {
-    const pl = plan(), pln = objPlan();
+    const pl = plan(), pln = objPlan(), ed = !!UI.planEd;
     let h = '<section class="hero"><span class="kicker">Twój plan treningowy</span><h1>' + esc(pl.nazwa) + '</h1><div class="meta"><span>' + pl.dni.length + ' ' + odm(pl.dni.length, 'dzień treningowy', 'dni treningowe', 'dni treningowych') + '</span><span>·</span><span>' + ser(pln.serie) + ' / tydzień</span><span>·</span><span>tydzień ' + nrTyg() + ' – wariant ' + wariant() + '</span></div>' +
       (pl.opis ? '<p class="small muted">' + esc(pl.opis) + '</p>' : '') +
-      '<div class="row"><button type="button" class="btn sm" data-a="planyOkno">Zmień plan</button>' + (AI.ok !== false ? '<button type="button" class="btn sm" data-a="aiOkno">Trener AI</button>' : '') + '</div></section>';
+      '<div class="row"><button type="button" class="btn sm' + (ed ? ' primary' : '') + '" data-a="planEd">' + (ed ? 'Gotowe' : 'Edytuj cały plan') + '</button><button type="button" class="btn sm" data-a="planyOkno">Zmień plan</button>' + (AI.ok !== false ? '<button type="button" class="btn sm" data-a="aiOkno">Trener AI</button>' : '') + '</div></section>';
     h += tydzienPasek('dzienTyg') + '<p class="small muted">Dotknij dnia tygodnia, żeby zmienić, co wtedy trenujesz.</p>';
     h += '<div class="card"><div class="stack"><b class="small">Poziom zaawansowania</b><div class="seg">' + seg('poziom', [['pocz', 'Początkujący'], ['sred', 'Średni'], ['zaaw', 'Zaawansowany']], S.profil.ustawienia.poziom || 'sred') + '</div><p class="small muted">' + esc(POZ().o) + '</p></div>' +
       '<div class="stack"><b class="small">Serie rozgrzewkowe na ćwiczenie (domyślnie)</b><div class="seg">' + seg('planRozg', [[0, '0'], [1, '1'], [2, '2']], pl.rozg || 0) + '</div><p class="small muted">Do objętości liczą się według szacowanego RIR: w treningu z ciężaru i powtórzeń, w planie – tak jak robiłeś rozgrzewkę w ostatnich treningach tego ćwiczenia. Każde ćwiczenie możesz ustawić osobno.</p></div>' +
       '<div class="stack"><b class="small">Docelowy RIR w seriach roboczych (domyślnie)</b><div class="seg">' + seg('planRir', [[0, '0'], [1, '1'], [2, '2'], [3, '3']], pl.rir != null ? pl.rir : 2) + '</div><p class="small muted">Do liczenia objętości planu z mnożnikiem RIR. W treningu liczy się RIR, który wpiszesz przy serii.</p></div></div>';
     h += prioKarta(pln);
+    if (ed) h += '<p class="small muted">Tryb edycji: zmieniasz wszystkie dni naraz. Przytrzymaj ⠿ i przeciągnij ćwiczenie – w obrębie dnia albo do innego dnia. Dotknij nazwy, żeby zmienić ćwiczenie, rozgrzewkę albo notatkę.</p>';
     for (const d of dniPos(pl)) {
+      if (ed) {
+        h += '<section class="card day ed"><header class="ed-gl"><input class="inp" data-pd="nazwa" data-d="' + d.id + '" value="' + esc(d.nazwa) + '" aria-label="Nazwa dnia" autocomplete="off">' +
+          '<select class="inp" data-pd="dzien" data-d="' + d.id + '" aria-label="Dzień tygodnia"><option value="">Bez dnia</option>' + [1, 2, 3, 4, 5, 6, 0].map(k => '<option value="' + k + '"' + (d.dzien === k ? ' selected' : '') + '>' + DNI[k] + '</option>').join('') + '</select></header>' +
+          '<div data-sort="plan" data-d="' + d.id + '">' + d.sloty.map(s => slotEdWiersz(d, s)).join('') + '</div>' +
+          '<footer class="row"><button type="button" class="btn sm" data-a="dodajSlot" data-d="' + d.id + '">+ Dodaj ćwiczenie</button><span class="grow"></span><span class="small muted">' + ser(sumaSerii(d)) + ' · ok. ' + szacMin(d) + ' min</span></footer></section>';
+        continue;
+      }
       h += '<section class="card day"><header><div><span class="kicker">' + (d.dzien != null ? DNI[d.dzien] : 'Bez przypisanego dnia') + '</span><h2>' + esc(d.nazwa) + '</h2><span class="small muted">' +
         cwn(d.sloty.length) + ' · ' + ser(sumaSerii(d)) + ' · ok. ' + szacMin(d) + ' min</span></div><div class="row"><button type="button" class="btn sm" data-a="edDzien" data-d="' + d.id + '">Edytuj</button>' +
         '<button type="button" class="btn sm primary" data-a="start" data-d="' + d.id + '">Start</button></div></header>' +
         '<div data-sort="plan" data-d="' + d.id + '">' + d.sloty.map(s => slotWiersz(d, s)).join('') + '</div>' +
         '<footer><button type="button" class="btn sm" data-a="dodajSlot" data-d="' + d.id + '">+ Dodaj ćwiczenie</button></footer></section>';
     }
+    if (ed) h += '<button type="button" class="btn primary block" data-a="planEd">Gotowe</button>';
     h += '<div class="row"><button type="button" class="btn" data-a="dodajDzien">+ Dodaj dzień treningowy</button><span class="grow"></span>' +
       (S.profil.plan ? '<button type="button" class="btn ghost sm" data-a="resetPlan">Przywróć plan domyślny</button>' : '') + '</div>';
     h += '<p class="small muted">Dotknij ćwiczenia, żeby zmienić liczbę serii, notatkę albo ustawić zmianę co tydzień (wariant A/B przełącza się sam według numeru tygodnia). Przytrzymaj ćwiczenie i przeciągnij, żeby zmienić kolejność.</p>';
@@ -1292,11 +1326,11 @@
       if (od && w.start < od) break;
       for (const c of w.cw) {
         const e = e1Cw(c); if (!e) continue;
-        const l = mapa[c.ex] || (mapa[c.ex] = []), y = e * fZm(w.przed), o = l[l.length - 1];
-        if (o && o.t === w.start) { if (y > o.y) Object.assign(o, { y, e }); } else l.push({ t: w.start, y, e, z: w.przed });
+        const l = mapa[c.ex] || (mapa[c.ex] = []), y = e * fZm(w.przed), o = l[l.length - 1], np = netProg(c, w.start), nn = np ? np.net : 0;
+        if (o && o.t === w.start) { o.net += nn; if (y > o.y) Object.assign(o, { y, e }); } else l.push({ t: w.start, y, e, z: w.przed, net: nn });
       }
     }
-    return Object.keys(mapa).map(id => { const l = mapa[id].reverse(); return Object.assign({ id, l }, l.length > 1 ? regresja(l) : { n: 1 }); })
+    return Object.keys(mapa).map(id => { const l = mapa[id].reverse(); return Object.assign({ id, l, net: l.slice(1).reduce((a, p) => a + p.net, 0) }, l.length > 1 ? regresja(l) : { n: 1 }); })
       .filter(x => x.n >= 2).sort((a, b) => b.n - a.n || b.l[b.n - 1].t - a.l[a.n - 1].t);
   }
   // tempo na miesiąc vs typowe tempo tygodniowe dla poziomu (POZ().prog) – te same progi co „Tempo” w Szczegółach
@@ -1309,7 +1343,7 @@
   }
   function wierszProg(x) {
     const ost = x.l[x.n - 1];
-    return '<button type="button" class="li prog-w" data-a="progCw" data-id="' + esc(x.id) + '"><span class="nm">' + esc(nazwa(x.id)) + '<small>' + x.n + ' ' + odm(x.n, 'trening', 'treningi', 'treningów') + ' · ostatnio ' + fmtN(ost.e) + ' kg szac. 1RM</small></span>' + miniTrend(x) +
+    return '<button type="button" class="li prog-w" data-a="progCw" data-id="' + esc(x.id) + '"><span class="nm">' + esc(nazwa(x.id)) + '<small>' + x.n + ' ' + odm(x.n, 'trening', 'treningi', 'treningów') + ' · ostatnio ' + fmtN(ost.e) + ' kg szac. 1RM · net ' + fmtNet(x.net) + '</small></span>' + miniTrend(x) +
       '<span class="tag prog ' + (x.dni >= 7 ? klProg(x.mies) : 'p0') + '">' + (x.dni >= 7 ? fmtPr(x.mies) + '/mies.' : 'za krótko') + '</span></button>';
   }
   function wykresProg(x) {
@@ -1330,12 +1364,52 @@
       '<div class="stats">' + stat((x.zm >= 0 ? '+' : '−') + fmtN(Math.abs(x.zm)), 'kg w ' + (tyg >= 2 ? Math.round(tyg) + ' tyg.' : x.dni + ' dni')) + stat(x.dni >= 7 ? fmtPr(x.mies) : '–', 'na miesiąc') + stat(Math.round(x.y1), 'trend teraz (kg)') + stat(fmtN(rek), 'rekord (kg)') + '</div>' +
       '<p class="small"><span class="pdot ' + kl + '"></span>' + (x.dni >= 7 ? '<b>Tempo ' + fmtPr(x.mies) + ' na miesiąc</b> – ' + OPIS_PROG[kl] + '.' : 'Za krótki okres na tempo – potrzeba min. tygodnia między pierwszym a ostatnim treningiem.') + '</p>' +
       '<p class="small muted">Punkty: najlepsza seria z każdego treningu jako szacowany 1RM (ciężar × powtórzenia + RIR), skorygowany o zmęczenie przed treningiem. Linia przerywana: trend liniowy (regresja) – równe tempo przyrostu bez wahań z dnia na dzień.' + (cw(id) && cw(id).mx ? ' Liczę tylko tę maszynę: ' + esc(cw(id).mx) + '.' : '') + '</p>' +
-      '<table class="sets-t">' + x.l.slice().reverse().slice(0, 12).map(p => '<tr><td>' + fmtD(p.t) + (p.z ? ' · zmęcz. ' + p.z + '/10' : '') + '</td><td>' + fmtN(p.e) + ' kg</td></tr>').join('') + '</table>' +
+      '<table class="sets-t">' + x.l.slice().reverse().slice(0, 12).map((p, j, a) => '<tr><td>' + fmtD(p.t) + (p.z ? ' · zmęcz. ' + p.z + '/10' : '') + '</td><td>' + fmtN(p.e) + ' kg' + (j < a.length - 1 || x.n > 12 ? ' <small class="muted">net ' + fmtNet(p.net) + '</small>' : '') + '</td></tr>').join('') + '</table>' +
       '<div class="row"><button type="button" class="btn sm" data-a="exInfo" data-id="' + esc(id) + '">Szczegóły ćwiczenia</button></div>');
+  }
+  // ==== NET PROGRESSION (v1.13) =============================================
+  // Każda seria robocza vs ta sama seria (numer i strona L/P) z poprzedniego razu: ▲ lepiej, = tak samo, ▼ słabiej (siła serii wg Brzyckiego
+  // z ciężaru, powtórzeń i RIR). Net = ▲ − ▼. Suma narastająco rośnie, dopóki więcej serii idzie w górę niż w dół.
+  function wykresNet(l) {
+    const Wd = 340, Hd = 160, pL = 34, pR = 8, pT = 12, pB = 22, n = l.length;
+    let sm = 0; const cum = l.map(x => (sm += x.nt.net));
+    const mn = Math.min(0, ...cum), mx = Math.max(0, ...cum), rg = (mx - mn) || 1, mb = Math.max(1, ...l.map(x => Math.abs(x.nt.net)));
+    const X = i => pL + (n > 1 ? i / (n - 1) : 0.5) * (Wd - pL - pR), Y = v => pT + (1 - (v - mn) / rg) * (Hd - pT - pB), y0 = Y(0);
+    const bw = Math.max(2, Math.min(14, (Wd - pL - pR) / n * 0.6)), bh = (Hd - pT - pB) * 0.3 / mb;
+    let s = '<svg class="progw netw" viewBox="0 0 ' + Wd + ' ' + Hd + '" role="img" aria-label="Net progression: suma ' + fmtNet(sm) + ' z ' + n + ' ' + odm(n, 'treningu', 'treningów', 'treningów') + '">';
+    s += '<line class="gr" x1="' + pL + '" x2="' + (Wd - pR) + '" y1="' + y0.toFixed(1) + '" y2="' + y0.toFixed(1) + '"/><text x="' + (pL - 5) + '" y="' + (y0 + 3).toFixed(1) + '" text-anchor="end">0</text>';
+    for (const v of [mx, mn]) if (v) s += '<text x="' + (pL - 5) + '" y="' + (Y(v) + 3).toFixed(1) + '" text-anchor="end">' + fmtNet(v) + '</text>';
+    s += l.map((x, i) => { const v = x.nt.net, h = Math.abs(v) * bh; return v ? '<rect class="' + (v > 0 ? 'up' : 'dn') + '" x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + (v > 0 ? y0 - h : y0).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="1.5"/>' : ''; }).join('');
+    s += '<path class="cum" d="M' + cum.map((v, i) => X(i).toFixed(1) + ' ' + Y(v).toFixed(1)).join('L') + '"/><circle cx="' + X(n - 1).toFixed(1) + '" cy="' + Y(sm).toFixed(1) + '" r="3.4"/>';
+    return s + '<text x="' + pL + '" y="' + (Hd - 6) + '">' + fmtD(l[0].w.start) + '</text><text x="' + (Wd - pR) + '" y="' + (Hd - 6) + '" text-anchor="end">' + fmtD(l[n - 1].w.start) + '</text></svg>';
+  }
+  const netZr = (nz, [u, d], mx) => '<div class="nzr"><span class="small">' + nz + '</span><span class="nzb"><i class="up" style="width:' + (u / mx * 100).toFixed(1) + '%"></i><i class="dn" style="width:' + (d / mx * 100).toFixed(1) + '%"></i></span><span class="small muted">▲ ' + u + ' · ▼ ' + d + '</span></div>';
+  const netTag = n => '<span class="tag net ' + (n > 0 ? 'up' : n < 0 ? 'down' : '') + '">' + fmtNet(n) + '</span>';
+  function netKarta(od) {
+    const { l, s } = netOkres(od);
+    let h = '<div class="card"><div class="sect-title"><h3>Net progression</h3><span class="small muted">vs poprzedni raz</span></div>';
+    if (!l.length) return h + '<p class="small muted">Pokażę, gdy powtórzysz ćwiczenie: każda seria robocza porówna się z tą samą serią z poprzedniego razu.</p></div>';
+    const sr = s.net / l.length, mz = Math.max(1, ...Object.values(s.zr).map(([u, d]) => u + d));
+    const pr = v => Math.round(v / s.n * 100) + '%';
+    return h + '<div class="stats">' + stat(fmtNet(s.net), 'suma netto') + stat(s.up, '▲ serie lepsze') + stat(s.down, '▼ słabsze') + '</div>' + wykresNet(l) +
+      '<p class="small"><b>' + pr(s.up) + ' serii lepszych</b>, ' + pr(s.same) + ' tak samo, ' + pr(s.down) + ' słabszych niż poprzednio – średnio <b>' + fmtNet(Math.round(sr * 10) / 10) + '</b> na trening (' + l.length + ' ' + odm(l.length, 'trening', 'treningi', 'treningów') + '). Słupki – net każdego treningu, linia – suma narastająco: rośnie, dopóki więcej serii idzie w górę niż w dół.</p>' +
+      '<div class="stack" style="gap:6px"><b class="small">Skąd zmiany</b>' + netZr('Ciężar', s.zr.kg, mz) + netZr('Powtórzenia', s.zr.p, mz) + netZr('RIR (zapas)', s.zr.rir, mz) + '</div>' +
+      '<div class="stack" style="gap:6px"><b class="small">Ostatnie treningi</b><div class="list">' + l.slice(-6).reverse().map(({ w, nt }) => '<button type="button" class="li" data-a="netTr" data-id="' + esc(w.id) + '"><span class="nm">' + esc(w.nazwa) + '<small>' + fmtD(w.start) + ' · ▲ ' + nt.up + ' · = ' + nt.same + ' · ▼ ' + nt.down + '</small></span>' + netTag(nt.net) + '</button>').join('') + '</div></div>' +
+      '<p class="small muted">Seria jest lepsza, gdy jej siła (ciężar × powtórzenia z zapasem RIR, wzór Brzyckiego) wzrosła o ponad 0,5%. RIR liczę tylko, gdy wpisałeś go w obu seriach. Każda maszyna ma osobne porównanie.</p></div>';
+  }
+  function arkuszNet(id) {
+    const w = treningiLista().find(x => x.id === id), nt = w && netTreningu(w); if (!nt) return;
+    sheet('<div class="sh-head"><div><span class="kicker">Net progression · ' + fmtD(w.start) + '</span><h2>' + esc(w.nazwa) + '</h2></div><button type="button" class="x-close" data-a="zamknij" aria-label="Zamknij">×</button></div>' +
+      '<div class="stats">' + stat(fmtNet(nt.net), 'net') + stat(nt.up, '▲ serie lepsze') + stat(nt.down, '▼ słabsze') + '</div><p class="small muted">Bez zmian: ' + nt.same + ' ' + odm(nt.same, 'seria', 'serie', 'serii') + '.</p>' +
+      nt.cw.map(({ c, x }) => '<div class="stack" style="gap:4px"><div class="row between"><b>' + esc(nazwa(c.ex)) + '</b>' + netTag(x.net) + '</div><p class="small net-l">vs ' + fmtD(x.pw.start) + ': ' +
+        x.l.map(y => '<span class="' + (y.v > 0 ? (y.mocno ? 'up2' : 'up') : y.v < 0 ? (y.mocno ? 'down2' : 'down') : 'same') + '">S' + y.nazwa + ' ' + (y.v > 0 ? '▲' : y.v < 0 ? '▼' : '=') + ' ' + y.co + '</span>').join(' · ') + '</p>' +
+        (w.przed && x.pw.przed && Math.abs(w.przed - x.pw.przed) >= 2 ? '<p class="small muted">Zmęczenie przed treningiem ' + w.przed + '/10, poprzednio ' + x.pw.przed + '/10 – ' + (w.przed > x.pw.przed ? 'spadki mogą wynikać ze zmęczenia' : 'byłeś bardziej wypoczęty') + '.</p>' : '') + '</div>').join('') +
+      '<div class="row"><button type="button" class="btn sm" data-a="edTrening" data-id="' + esc(w.id) + '">Edytuj trening</button></div>');
   }
   function rProgres() {
     const dni = UI.progDni != null ? UI.progDni : 182, l = progresCw(dni ? Date.now() - dni * DZIEN : 0);
-    let h = '<div class="card"><div class="sect-title"><h3>Progres ćwiczeń</h3><span class="small muted">trend szac. 1RM</span></div><div class="seg full">' + seg('progDni', [[90, '3 mies.'], [182, '6 mies.'], [365, 'Rok'], [0, 'Wszystko']], dni) + '</div>';
+    let h = '<div class="seg full">' + seg('progDni', [[90, '3 mies.'], [182, '6 mies.'], [365, 'Rok'], [0, 'Wszystko']], dni) + '</div>' + netKarta(dni ? Date.now() - dni * DZIEN : 0) +
+      '<div class="card"><div class="sect-title"><h3>Progres ćwiczeń</h3><span class="small muted">trend szac. 1RM</span></div>';
     if (!l.length) return h + '<div class="empty"><p class="small">Progres pokażę, gdy zrobisz to samo ćwiczenie co najmniej 2 razy w wybranym okresie.</p></div></div>';
     const z = l.filter(x => x.dni >= 7), sr = z.length ? z.reduce((a, x) => a + x.mies, 0) / z.length : 0, ros = z.filter(x => x.mies > 0.5).length, spa = z.filter(x => x.mies < -0.5).length;
     return h + '<div class="stats">' + stat(z.length ? fmtPr(sr) : '–', 'śr. tempo / mies.') + stat(ros, 'rośnie') + stat(z.length - ros - spa, 'stoi') + stat(spa, 'spada') + '</div>' +
@@ -1454,6 +1528,7 @@
     UI.naStale = { dId: d.id, sId: s.id, stary, id };
     sheet('<div class="sh-head"><h2>Zamienić też w planie?</h2></div><p class="muted">Dziś robisz <b>' + esc(nazwa(id)) + '</b> zamiast ' + esc(nazwa(stary)) + '.</p>' +
       '<div class="row"><button type="button" class="btn" data-a="zamknij">Tylko dziś</button><span class="grow"></span><button type="button" class="btn primary" data-a="naStale">Na stałe w planie</button></div>');
+    return true;
   }
   function potwierdz(tekst, ok, przycisk, opis) {
     POTW = ok;
@@ -1535,36 +1610,54 @@
     S.profil.wlasne[nid] = { id: nid, wlasne: 1, baza: r, n: e.n, kat: e.kat, sp: e.sp, j: e.j ? 1 : 0, pp: e.pp, o: e.o || '', m: klon(e.m), mx: 'Maszyna ' + (warianty(r).length + 1) };
     zmienProfil(); return nid;
   }
+  // v1.13 – maszyna domyślna (ćwiczenie bazowe) zawsze widoczna; dotknięcie innej = dziś na niej, z pytaniem o plan
+  const nazwaMx = v => cw(v).mx || (v === rdzen(v) ? 'Domyślna' : 'bez nazwy');
   function maszynyHtml(id, ck) {
     const e = cw(id), wr = warianty(id), dk = ck ? ' data-k="' + ck + '"' : '';
     return '<div class="stack mx"><div class="sect-title"><h3>Maszyna / firma</h3><span class="small muted">osobny progres dla każdej</span></div>' +
-      '<label class="fld">Ta maszyna<input class="inp" data-mx="' + esc(id) + '" value="' + esc(e.mx || '') + '" placeholder="np. Technogym, Hammer Strength, Gym80" autocomplete="off"></label>' +
-      (wr.length > 1 ? '<div class="chips wrap">' + wr.map(v => '<button type="button" class="chip' + (v === id ? ' on' : '') + '" data-a="mxWybierz" data-id="' + esc(v) + '"' + dk + ' aria-pressed="' + (v === id) + '">' + esc(cw(v).mx || 'bez nazwy') + '</button>').join('') + '</div>' : '') +
-      '<div class="row"><button type="button" class="btn sm" data-a="mxNowa" data-id="' + esc(id) + '"' + dk + '>+ Inna maszyna</button></div>' +
-      '<p class="small muted">Różne maszyny różnie liczą ciężar. „+ Inna maszyna” robi kopię tego ćwiczenia z tymi samymi mięśniami, ale z osobną historią i progresem' + (ck ? ' – i od razu wstawia ją do tego treningu' : '') + '.</p></div>';
+      '<div class="chips wrap">' + wr.map(v => '<button type="button" class="chip' + (v === id ? ' on' : '') + '" data-a="mxWybierz" data-id="' + esc(v) + '"' + dk + ' aria-pressed="' + (v === id) + '">' + (v === id ? '✓ ' : '') + esc(nazwaMx(v)) + '</button>').join('') +
+      '<button type="button" class="chip" data-a="mxNowa" data-id="' + esc(id) + '"' + dk + '>+ Inna maszyna</button></div>' +
+      '<label class="fld">Nazwa tej maszyny<input class="inp" data-mx="' + esc(id) + '" value="' + esc(e.mx || '') + '" placeholder="' + (id === rdzen(id) ? 'Domyślna – wpisz firmę, np. Technogym' : 'np. Hammer Strength, Gym80') + '" autocomplete="off"></label>' +
+      '<p class="small muted">Różne maszyny różnie liczą ciężar, więc każda ma osobną historię i progres. Na co dzień ćwiczysz na domyślnej; gdy dziś jesteś na innej, dotknij jej' + (ck ? ' – zmieni się w tym treningu, a ja zapytam, czy zostawić ją w planie' : '') + '. „+ Inna maszyna” robi kopię ćwiczenia z tymi samymi mięśniami.</p></div>';
   }
   // ruchy ćwiczenia: wzorce z kart mięśni, w których to ćwiczenie jest przykładem (najpierw mięśnie główne)
   function ruchyCw(id) {
     const I = window.MIESNIE_INFO || {}, r = rdzen(id), m = (cw(id) || {}).m || {}, out = [], uz = new Set();
     if (!window.RUCHY) return out;
-    for (const [mid, x] of Object.entries(I)) for (const [txt, l] of (x.wz || [])) {
-      if (!l.split(' ').includes(r)) continue;
-      const a = RUCHY.znajdz(txt); if (!a || uz.has(a)) continue;
-      uz.add(a); out.push({ txt, mid, w: m[mid] || 0 });
-    }
+    for (const [mid, x] of Object.entries(I)) (x.wz || []).forEach(([txt, l], i) => {
+      if (!l.split(' ').includes(r)) return;
+      const a = RUCHY.znajdz(txt) || txt; if (uz.has(a)) return;
+      uz.add(a); out.push({ txt, mid, i, w: m[mid] || 0 });
+    });
     return out.sort((a, b) => b.w - a.w).slice(0, 3);
   }
-  const ruchChip = (txt, mid, tekst) => '<button type="button" class="chip ruch" data-a="ruch" data-v="' + esc(txt) + '" data-m="' + esc(mid || '') + '">▶ ' + esc(tekst || 'ruch') + '</button>';
-  let RZ = null;
-  function arkuszRuch(txt, mid) {
-    const id = window.RUCHY && RUCHY.znajdz(txt); if (!id) return;
-    const sp = RUCHY.spec(id), m = mid && A.M[mid];
+  const ruchChip = (txt, mid, tekst, i) => '<button type="button" class="chip ruch" data-a="ruch" data-v="' + esc(txt) + '" data-m="' + esc(mid || '') + '"' + (i != null ? ' data-i="' + i + '"' : '') + '>▶ ' + esc(tekst || 'ruch') + '</button>';
+  // v1.13 – animacja na modelu 3D (js/ruch3d.js z prototypu, ładowany dopiero teraz); do czasu wczytania i bez sieci – schemat 2D
+  let RZ = null, R3 = null;
+  const r3 = () => R3 || (R3 = import(new URL('js/ruch3d.js', document.baseURI).href).catch(e => { R3 = null; throw e; }));
+  const malyRuch = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function arkuszRuch(txt, mid, i) {
+    const id2 = window.RUCHY && RUCHY.znajdz(txt), m = mid && A.M[mid];
     sheet('<div class="sh-head"><div><span class="kicker">' + esc(m ? m.n : 'Wzorzec ruchowy') + '</span><h2>' + esc(txt) + '</h2></div><button type="button" class="x-close" data-a="zamknij" aria-label="Zamknij">×</button></div>' +
-      '<div class="ruch-box" id="ruch-anim"></div>' +
-      '<div class="row center"><button type="button" class="btn sm" data-a="ruchPauza">Pauza</button><a class="btn sm ghost" href="ruchy.html">Wszystkie animacje</a></div>' +
-      '<p class="small"><b style="color:var(--warn)">▲ Koncentryczna</b> – mięsień (na czerwono) skraca się i podnosi ciężar, ok. 1 s. <b style="color:var(--accent)">▼ Ekscentryczna</b> – wydłuża się, kiedy opuszczasz ciężar pod kontrolą, ok. 2–3 s.</p>' +
-      '<p class="small muted">Pokazany ruch: ' + esc(sp.n.toLowerCase()) + '. Schemat 2D w płaszczyźnie ruchu – sylwetka i przyczepy mięśnia są uproszczone.</p>', () => { if (RZ) RZ.stop(); RZ = null; });
-    RZ = RUCHY.mount($('#ruch-anim'), id, { pauza: !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) });
+      '<div class="ruch-box r3" id="ruch-anim"></div><p class="small muted center" id="ruch-stan">Ładuję model 3D…</p>' +
+      '<div class="row center wrap"><button type="button" class="btn sm" data-a="ruchPauza">Pauza</button><span id="ruch-kam" class="row wrap"></span></div><div id="ruch-wz" class="chips wrap"></div>' +
+      '<p class="small"><b style="color:var(--warn)">▲ Koncentryczna</b> – mięśnie główne (czerwone) skracają się i podnoszą ciężar. <b style="color:var(--accent)">▼ Ekscentryczna</b> – wydłużają się, kiedy opuszczasz ciężar pod kontrolą, ok. 2–3 s. Pomarańczowe – mięśnie pomocnicze, tarcza – płaszczyzna ruchu. Model obrócisz palcem.</p>' +
+      '<div class="row center"><a class="btn sm ghost" href="ruchy3d.html">Wszystkie wzorce 3D</a><a class="btn sm ghost" href="ruchy.html">Schematy 2D</a></div>', () => { if (RZ) RZ.stop(); RZ = null; });
+    const box = $('#ruch-anim'), stan = $('#ruch-stan');
+    if (id2) RZ = RUCHY.mount(box, id2, { pauza: malyRuch() });
+    r3().then(async M3 => {
+      const ids = mid && i != null ? M3.dla(mid, i) : [];
+      if (!box.isConnected) return;
+      if (!ids.length) { stan.textContent = ''; return; }
+      const r = await M3.pokaz(box, ids[0], { miesien: mid, pauza: malyRuch() });
+      if (!box.isConnected) { r.stop(); return; }
+      if (RZ) RZ.stop(); RZ = r;
+      const pl = () => { const w = r.w(), p = M3.PL[w.pl]; stan.innerHTML = '<span class="zdot" style="background:' + p[1] + '"></span>' + esc(w.n) + ' · ' + esc(p[0].toLowerCase()); };
+      pl();
+      $('#ruch-kam').innerHTML = [['auto', 'Auto'], ['przod', 'Przód'], ['bok', 'Bok'], ['tyl', 'Tył'], ['gora', 'Góra']].map(([k, n]) => '<button type="button" class="chip' + (k === 'auto' ? ' on' : '') + '" data-a="ruchKam" data-v="' + k + '">' + n + '</button>').join('');
+      if (ids.length > 1) $('#ruch-wz').innerHTML = ids.map((x, j) => '<button type="button" class="chip' + (j ? '' : ' on') + '" data-a="ruchWz" data-v="' + x + '">' + esc(M3.WZ[x].n) + '</button>').join('');
+      UI.ruchPl = pl;
+    }).catch(() => { if (box.isConnected) stan.textContent = id2 ? 'Model 3D się nie wczytał (brak internetu?) – pokazuję schemat 2D.' : 'Model 3D się nie wczytał – sprawdź internet.'; });
   }
   function arkuszCw(id, ck) {
     const e = cw(id); if (!e) return;
@@ -1579,7 +1672,7 @@
     } else hh = '<p class="small muted">Brak historii – pojawi się po pierwszym treningu z tym ćwiczeniem.</p>';
     sheet('<div class="sh-head"><div><span class="kicker">' + esc(k ? (k.g === 'rece' ? 'Ręce · ' : k.g === 'nogi' ? 'Nogi · ' : '') + k.n : '') + ' · ' + esc(e.sp) + (e.j ? ' · jednostronne' : '') + '</span><h2>' + esc(nzw(e)) + '</h2></div><button type="button" class="x-close" data-a="zamknij" aria-label="Zamknij">×</button></div>' +
       (ct ? wTreningu(ct) : '') + '<p class="naco"><b>Na co:</b> ' + esc(naCo(e)) + '</p>' +
-      (rch.length ? '<div class="stack" style="gap:6px"><b class="small">Ruch – animacja</b><div class="chips wrap">' + rch.map(x => ruchChip(x.txt, x.mid, x.txt)).join('') + '</div></div>' : '') + maszynyHtml(id, ct ? ck : null) + (e.j && BAD.jedno ? '<p class="small muted">' + esc(BAD.jedno) + '</p><details><summary class="small">Źródła</summary><ul class="src">' + (BAD.jednoZr || []).map(zrHtml).join('') + '</ul></details>' : '') + (e.o ? '<p>' + esc(e.o) + '</p>' : '') + miniAnat(e.m) + legRol + '<div class="stack" style="gap:6px">' + listaRol(e.m) + '</div>' +
+      (rch.length ? '<div class="stack" style="gap:6px"><b class="small">Ruch – animacja</b><div class="chips wrap">' + rch.map(x => ruchChip(x.txt, x.mid, x.txt, x.i)).join('') + '</div></div>' : '') + maszynyHtml(id, ct ? ck : null) + (e.j && BAD.jedno ? '<p class="small muted">' + esc(BAD.jedno) + '</p><details><summary class="small">Źródła</summary><ul class="src">' + (BAD.jednoZr || []).map(zrHtml).join('') + '</ul></details>' : '') + (e.o ? '<p>' + esc(e.o) + '</p>' : '') + miniAnat(e.m) + legRol + '<div class="stack" style="gap:6px">' + listaRol(e.m) + '</div>' +
       (dniPl.length ? '<p class="small">W planie: <b>' + dniPl.map(d => esc(d.nazwa)).join(', ') + '</b></p>' : '') + hh +
       '<div class="row"><button type="button" class="btn" data-a="edCw" data-id="' + esc(id) + '">Edytuj mięśnie i opis</button><button type="button" class="btn" data-a="doPlanu" data-id="' + esc(id) + '">Dodaj do planu</button><span class="grow"></span>' +
       (S.profil.wlasne[id] ? '<button type="button" class="btn ghost danger" data-a="usunWlasne" data-id="' + esc(id) + '">Usuń</button>' : '') +
@@ -1624,7 +1717,7 @@
       '<div class="stack"><b>Ćwiczenie' + (s.alt && s.alt.length ? ' – wariant A' : '') + '</b><div class="row"><span class="grow">' + esc(nazwa(s.ex)) + '</span><button type="button" class="btn sm" data-a="slotZmien" data-v="ex">Zmień</button><button type="button" class="btn sm" data-a="exInfo" data-id="' + esc(s.ex) + '">Szczegóły</button></div></div>' +
       '<label class="check"><input type="checkbox" data-a="slotAlt"' + (s.alt && s.alt.length ? ' checked' : '') + '> Zmiana co tydzień (wariant A / B)</label>' +
       (s.alt && s.alt.length ? '<div class="stack"><b>Wariant B</b><div class="row"><span class="grow">' + esc(nazwa(s.alt[0])) + '</span><button type="button" class="btn sm" data-a="slotZmien" data-v="alt">Zmień</button></div><p class="small muted">W tym tygodniu (nr ' + nrTyg() + ') robisz: <b>' + esc(nazwa(wybor(s))) + '</b></p></div>' : '') +
-      '<div class="row"><button type="button" class="btn sm" data-a="slotRuch" data-v="-1"' + (i === 0 ? ' disabled' : '') + '>↑ Wyżej</button><button type="button" class="btn sm" data-a="slotRuch" data-v="1"' + (i === d.sloty.length - 1 ? ' disabled' : '') + '>↓ Niżej</button><span class="grow"></span><button type="button" class="btn sm ghost danger" data-a="slotUsun">Usuń z planu</button></div>');
+      '<div class="row wrap"><button type="button" class="btn sm" data-a="slotRuch" data-v="-99"' + (i === 0 ? ' disabled' : '') + '>⇈ Na górę</button><button type="button" class="btn sm" data-a="slotRuch" data-v="-1"' + (i === 0 ? ' disabled' : '') + '>↑ Wyżej</button><button type="button" class="btn sm" data-a="slotRuch" data-v="1"' + (i === d.sloty.length - 1 ? ' disabled' : '') + '>↓ Niżej</button><button type="button" class="btn sm" data-a="slotRuch" data-v="99"' + (i === d.sloty.length - 1 ? ' disabled' : '') + '>⇊ Na dół</button><span class="grow"></span><button type="button" class="btn sm ghost danger" data-a="slotUsun">Usuń z planu</button></div>');
   }
   function arkuszDzien(dId) {
     const d = znajdzDzien(dId); if (!d) return;
@@ -1901,10 +1994,14 @@
     // plan
     edSlot: el => arkuszSlot(el.dataset.d, el.dataset.s),
     edDzien: el => arkuszDzien(el.dataset.d),
+    planEd: () => { UI.planEd = !UI.planEd; render(); },
+    pSerie: el => { edytujPlan(p => { const s = p.dni.find(d => d.id === el.dataset.d).sloty.find(x => x.id === el.dataset.s); s.serie = Math.max(1, Math.min(10, (+s.serie || 1) + (+el.dataset.v))); }); render(); },
+    pRir: el => { edytujPlan(p => { const s = p.dni.find(d => d.id === el.dataset.d).sloty.find(x => x.id === el.dataset.s); s.rir = Math.max(-1, Math.min(5, rirSlot(s) + (+el.dataset.v))); }); render(); },
+    pUsun: el => { const { d, s } = el.dataset; potwierdz('Usunąć z planu: ' + nazwa((znajdzDzien(d).sloty.find(x => x.id === s) || {}).ex) + '?', () => { edytujPlan(p => { const dz = p.dni.find(x => x.id === d); dz.sloty = dz.sloty.filter(x => x.id !== s); }); render(); toast('Usunięto z planu'); }, 'Usuń'); },
     slotSerie: el => { const { dId, sId } = UI.slot; edytujPlan(p => { const s = p.dni.find(d => d.id === dId).sloty.find(x => x.id === sId); s.serie = Math.max(1, Math.min(10, (+s.serie || 1) + (+el.dataset.v))); }); render(); arkuszSlot(dId, sId); },
     slotRuch: el => {
       const { dId, sId } = UI.slot;
-      edytujPlan(p => { const d = p.dni.find(x => x.id === dId), i = d.sloty.findIndex(x => x.id === sId), j = i + (+el.dataset.v); if (j < 0 || j >= d.sloty.length) return; const t = d.sloty[i]; d.sloty[i] = d.sloty[j]; d.sloty[j] = t; });
+      edytujPlan(p => { const d = p.dni.find(x => x.id === dId), i = d.sloty.findIndex(x => x.id === sId), j = Math.max(0, Math.min(d.sloty.length - 1, i + (+el.dataset.v))); if (j !== i) d.sloty.splice(j, 0, d.sloty.splice(i, 1)[0]); });
       render(); arkuszSlot(dId, sId);
     },
     slotRozgP: el => { const { dId, sId } = UI.slot, v = +el.dataset.v; edytujPlan(p => { const s = p.dni.find(d => d.id === dId).sloty.find(x => x.id === sId); if (v) s.rozgP = v; else { delete s.rozgP; delete s.rozgPow; } }); render(); arkuszSlot(dId, sId); },
@@ -2008,11 +2105,13 @@
     kontoOkno: () => { zamknij(); if (window.KONTO) KONTO.otworz(); },
     motyw: el => { S.profil.ustawienia.motyw = el.dataset.v; zmienProfil(); render(); },
     formaInfo: () => arkuszForma(),
-    ruch: el => arkuszRuch(el.dataset.v, el.dataset.m),
+    ruch: el => arkuszRuch(el.dataset.v, el.dataset.m, el.dataset.i != null ? +el.dataset.i : null),
     ruchPauza: el => { if (RZ) el.textContent = RZ.przelacz() ? 'Pauza' : 'Odtwórz'; },
+    ruchKam: el => { if (!RZ || !RZ.kamera) return; RZ.kamera(el.dataset.v); el.parentElement.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === el)); },
+    ruchWz: el => { if (!RZ || !RZ.wzorzec) return; RZ.wzorzec(el.dataset.v); el.parentElement.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === el)); if (UI.ruchPl) UI.ruchPl(); },
     mxWybierz: el => {
       const id = el.dataset.id, ck = el.dataset.k, w = obecny(), c = ck && w && w.cw.find(x => x.k === ck);
-      if (c && c.ex !== id) { c.ex = id; ustawJedno(c, !!(cw(id) || {}).j); zmienObecny(); render(); toast('W tym treningu: ' + nazwa(id)); }
+      if (c && c.ex !== id) { const stary = c.ex; c.ex = id; ustawJedno(c, !!(cw(id) || {}).j); zmienObecny(); render(); toast('W tym treningu: ' + nazwa(id)); if (pytajNaStale(w, c, stary, id)) return; }
       arkuszCw(id, c ? ck : undefined);
     },
     mxNowa: el => {
@@ -2025,6 +2124,7 @@
     histWidok: el => { UI.histWidok = el.dataset.v; render(); window.scrollTo(0, 0); },
     progDni: el => { UI.progDni = +el.dataset.v; render(); },
     progCw: el => arkuszProgres(el.dataset.id),
+    netTr: el => arkuszNet(el.dataset.id),
     progInfo: () => arkuszProg(),
     ustGA: el => { ustawZgode(el.checked); toast(el.checked ? 'Statystyki włączone – dzięki!' : 'Statystyki wyłączone'); },
     usunKonto: () => { zamknij(); KONTO.usun(); },
@@ -2120,6 +2220,7 @@
     if (t.dataset.ed && ED) { ED[t.dataset.ed] = t.type === 'checkbox' ? (t.checked ? 1 : 0) : t.value; return; }
     if (t.dataset.edm !== undefined && ED) { const v = +t.value; if (v) ED.m[t.dataset.edm] = v; else delete ED.m[t.dataset.edm]; edOdswiez(); return; }
     if (t.hasAttribute('data-edadd') && ED && t.value) { ED.m[t.value] = 1; edOdswiez(); return; }
+    if (t.dataset.pd && t.dataset.d) { const id = t.dataset.d, v = t.value; edytujPlan(p => { const d = p.dni.find(x => x.id === id); if (!d) return; if (t.dataset.pd === 'nazwa') d.nazwa = v.trim() || d.nazwa; else d.dzien = v === '' ? null : +v; }); render(); return; }
     if (t.dataset.dz === 'dzien' && UI.dzien) { const id = UI.dzien, v = t.value; edytujPlan(p => { const d = p.dni.find(x => x.id === id); if (d) d.dzien = v === '' ? null : +v; }); render(); return; }
   });
   document.addEventListener('keydown', e => {
@@ -2129,17 +2230,35 @@
 
   // ==== PRZECIĄGANIE: przytrzymaj i przeciągnij, żeby zmienić kolejność ====
   // Lista [data-sort] z elementami [data-sid], chwytak [data-chwyt]. Palec: przytrzymaj ok. 0,3 s (ruch wcześniej = przewijanie), mysz: od razu.
-  let DR = null, DR_KLIK = 0;
+  // v1.13: przytrzymany palec przy krawędzi ekranu przewija stronę (ćwiczenie dojedzie na samą górę / dół), a w planie można przenieść ćwiczenie do innego dnia
+  let DR = null, DR_KLIK = 0, DR_RAF = 0;
+  const listyPlanu = () => Array.from(document.querySelectorAll('[data-sort="plan"]'));
   function drStart(e, x, y, dotyk) {
     const ch = e.target.closest && e.target.closest('[data-chwyt]'), it = ch && ch.closest('[data-sid]'), l = it && it.parentElement;
-    if (!l || !l.dataset.sort || l.children.length < 2) return;
-    DR = { it, l, x, y, on: false, dotyk, t: dotyk ? setTimeout(drWlacz, 320) : null };
+    if (!l || !l.dataset.sort || (l.children.length < 2 && !(l.dataset.sort === 'plan' && listyPlanu().length > 1))) return;
+    DR = { it, l, x, y, ly: y, on: false, dotyk, t: dotyk ? setTimeout(drWlacz, 320) : null };
   }
   function drWlacz() {
     if (!DR) return;
-    DR.on = true; DR.top0 = DR.it.offsetTop; DR.py0 = DR.y + scrollY;
+    DR.on = true; DR.dy = DR.y - DR.it.getBoundingClientRect().top;
     DR.it.classList.add('drag'); document.body.classList.add('dragging');
     try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) { }
+    if (!DR_RAF) DR_RAF = requestAnimationFrame(drAuto);
+  }
+  function drAuto() {
+    DR_RAF = 0; if (!DR || !DR.on) return;
+    // strefy tuż pod nagłówkiem i nad zakładkami; im głębiej w strefie i im dłużej trzymasz, tym szybciej (do ×3 po 2 s)
+    const y = DR.ly, g = 96, d = innerHeight - 104, v = y < g ? -Math.min(24, 2 + (g - y) / 3) : y > d ? Math.min(24, 2 + (y - d) / 3) : 0;
+    if (v) { const t = performance.now(), s0 = scrollY; DR.az = DR.az || t; scrollBy(0, v * Math.min(3, 1 + (t - DR.az) / 1000)); if (scrollY !== s0) drUloz(y); } else DR.az = 0;
+    DR_RAF = requestAnimationFrame(drAuto);
+  }
+  function drUloz(y) {
+    const it = DR.it;
+    if (DR.l.dataset.sort === 'plan') { const cel = listyPlanu().find(x => { const r = x.getBoundingClientRect(); return y >= r.top - 8 && y <= r.bottom + 8; }); if (cel) DR.l = cel; }
+    const l = DR.l, inne = Array.from(l.children).filter(c => c !== it && c.dataset.sid);
+    const za = inne.find(c => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; });
+    if (za) { if (it.nextElementSibling !== za) l.insertBefore(it, za); } else if (it.parentElement !== l || l.lastElementChild !== it) l.appendChild(it);
+    it.style.transform = ''; it.style.transform = 'translateY(' + (y - DR.dy - it.getBoundingClientRect().top) + 'px)';
   }
   function drRuch(x, y, e) {
     if (!DR.on) {
@@ -2148,11 +2267,7 @@
       drWlacz();
     }
     if (e.cancelable) e.preventDefault();
-    if (y < 60) scrollBy(0, -10); else if (y > innerHeight - 80) scrollBy(0, 10);
-    const { it, l } = DR, inne = Array.from(l.children).filter(c => c !== it && c.dataset.sid);
-    const za = inne.find(c => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; });
-    if (za) { if (it.nextElementSibling !== za) l.insertBefore(it, za); } else if (inne.length && l.lastElementChild !== it) l.appendChild(it);
-    it.style.transform = 'translateY(' + (y + scrollY - DR.py0 - (it.offsetTop - DR.top0)) + 'px)';
+    DR.ly = y; drUloz(y);
   }
   function drKoniec(e) {
     const d = DR; DR = null; if (!d) return;
@@ -2161,7 +2276,12 @@
     DR_KLIK = Date.now(); document.body.classList.remove('dragging');
     const ids = Array.from(d.l.children).map(c => c.dataset.sid).filter(Boolean);
     const po = (lista, k) => ids.map(id => lista.find(x => k(x) === id)).filter(Boolean).concat(lista.filter(x => !ids.includes(k(x))));
-    if (d.l.dataset.sort === 'plan') edytujPlan(p => { const dz = p.dni.find(x => x.id === d.l.dataset.d); if (dz) dz.sloty = po(dz.sloty, s => s.id); });
+    if (d.l.dataset.sort === 'plan') edytujPlan(p => {
+      const wsz = new Map(), gdzie = new Map(), uz = new Set();
+      for (const dz of p.dni) for (const s of dz.sloty) { wsz.set(s.id, s); gdzie.set(s.id, dz); }
+      for (const l of listyPlanu()) { const dz = p.dni.find(x => x.id === l.dataset.d); if (!dz) continue; const li = Array.from(l.children).map(c => c.dataset.sid).filter(id => wsz.has(id)); dz.sloty = li.map(id => wsz.get(id)); li.forEach(id => uz.add(id)); }
+      for (const [id, s] of wsz) if (!uz.has(id) && !gdzie.get(id).sloty.includes(s)) gdzie.get(id).sloty.push(s); // nic nie ginie
+    });
     else { const w = obecny(); if (w) { w.cw = po(w.cw, c => c.k); zmienObecny(); } }
     render();
   }
